@@ -20,7 +20,7 @@ const ingestLimiter = createTokenBucket({
   refillPerSecond: config.ingestRatePerSecond,
 });
 
-const app = createApp({ db, ingest, ingestLimiter, hub });
+const app = createApp({ db, ingest, gate, ingestLimiter, broadcast: hub.broadcast, hub });
 
 const server = app.listen(config.port, () => {
   console.log(`Gate Console listening on http://localhost:${config.port}`);

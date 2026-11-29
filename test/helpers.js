@@ -70,7 +70,9 @@ export async function startTestServer(t, {
   const ingest = createIngest({ db, gate, broadcast, now, log, snapshotDir, debounceSeconds: 30, confAuto: 85 });
   const ingestLimiter = createTokenBucket(rate);
   const loginLimiter = createAttemptLimiter({ maxAttempts: 5, windowMs: 10 * 60 * 1000, now: () => clock * 1000 });
-  const app = createApp({ db, ingest, ingestLimiter, hub, loginLimiter, ingestMaxBytes: maxBytes, log });
+  const app = createApp({
+    db, ingest, gate, ingestLimiter, broadcast, hub, loginLimiter, ingestMaxBytes: maxBytes, snapshotDir, log,
+  });
 
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');

@@ -3,15 +3,128 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Gate Console</title>
+  <title>Live Gate - Gate Console</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/pages/live.js"></script>
 </head>
 <body>
-  <header>
-    <h1>Gate Console</h1>
+  <header class="site-header">
+    <a class="brand" href="/">Gate Console</a>
+    <nav aria-label="Main">
+      <ul>
+        <li><a href="/">Live Gate</a></li>
+      </ul>
+    </nav>
+    <div class="user-box">
+      <span data-user></span>
+      <button type="button" data-logout>Log out</button>
+    </div>
   </header>
+
   <main>
-    <p>The server is running. The Live Gate screen is built in Phase 5.</p>
-    <p>Health check: <a href="/api/health">/api/health</a></p>
+    <h1 class="visually-hidden">Live Gate</h1>
+
+    <section class="gate-bar" aria-label="Gate lanes">
+      <ul class="lanes" id="lanes"></ul>
+      <p class="conn" id="conn" role="status" data-state="connecting">Connecting...</p>
+    </section>
+
+    <div class="live-grid">
+      <div class="live-col">
+        <section id="latest" class="panel" aria-labelledby="latest-title">
+          <div class="panel-head">
+            <h2 id="latest-title">Latest vehicle</h2>
+            <button type="button" id="mute" aria-pressed="false">Mute alarm</button>
+          </div>
+          <div id="latest-body" class="latest-body">
+            <p class="empty">Loading...</p>
+          </div>
+        </section>
+
+        <section id="feed" class="panel" aria-labelledby="feed-title">
+          <div class="panel-head">
+            <h2 id="feed-title">Live feed</h2>
+            <span class="muted small">Last 25 events, newest first. Select a row to show it above.</span>
+          </div>
+          <div class="table-wrap">
+            <table class="feed-table">
+              <thead>
+                <tr>
+                  <th scope="col">Time</th>
+                  <th scope="col">Plate</th>
+                  <th scope="col">Decision</th>
+                  <th scope="col" class="col-reason">Reason</th>
+                  <th scope="col" class="col-device">Device</th>
+                  <th scope="col" class="num">Conf.</th>
+                </tr>
+              </thead>
+              <tbody id="feed-body"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div class="live-col">
+        <section id="review" class="panel" aria-labelledby="review-title">
+          <div class="panel-head">
+            <h2 id="review-title">Awaiting review <span id="review-count">(0)</span></h2>
+          </div>
+          <ul class="queue" id="queue"></ul>
+          <p class="empty" id="queue-empty">Nothing to review.</p>
+        </section>
+
+        <section id="simulator" class="panel" aria-labelledby="sim-title">
+          <div class="panel-head">
+            <h2 id="sim-title">Gate simulator</h2>
+            <span class="muted small">Reads go through the same pipeline as a camera.</span>
+          </div>
+
+          <div class="presets" id="presets" role="group" aria-label="Preset scenarios"></div>
+
+          <form id="sim-form" class="sim-form" autocomplete="off">
+            <div class="field wide">
+              <label for="sim-plate">Plate</label>
+              <input id="sim-plate" name="plate" required maxlength="20" spellcheck="false" placeholder="KA05MG1909">
+            </div>
+            <div class="field wide">
+              <label for="sim-confidence">Confidence</label>
+              <div class="range-row">
+                <input id="sim-confidence" name="confidence" type="range" min="0" max="100" value="95">
+                <output id="sim-confidence-out" for="sim-confidence">95</output>
+              </div>
+            </div>
+            <div class="field">
+              <label for="sim-device">Device</label>
+              <select id="sim-device" name="deviceId"></select>
+            </div>
+            <div class="field">
+              <label for="sim-direction">Direction</label>
+              <select id="sim-direction" name="direction">
+                <option value="">Device default</option>
+                <option value="IN">IN</option>
+                <option value="OUT">OUT</option>
+              </select>
+            </div>
+            <fieldset class="wide camera-mode">
+              <legend>Input path</legend>
+              <label><input type="checkbox" id="sim-as-camera" name="asCamera"> Send as camera (generic-http, with a device token)</label>
+              <div class="field" id="sim-token-field" hidden>
+                <label for="sim-token">Camera token</label>
+                <input id="sim-token" name="cameraToken" spellcheck="false" autocomplete="off"
+                       placeholder="Token shown when the camera device was created">
+                <span class="muted small">Kept for this browser tab only. The read goes to the device this token belongs to.</span>
+              </div>
+            </fieldset>
+            <div class="sim-buttons wide">
+              <button type="submit" class="primary">Send read</button>
+              <button type="button" id="sim-random">Random vehicle</button>
+            </div>
+          </form>
+          <p id="sim-result" class="sim-result" role="status"></p>
+        </section>
+      </div>
+    </div>
   </main>
 </body>
 </html>

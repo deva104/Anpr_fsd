@@ -10,29 +10,37 @@ import { mountAdapters } from './adapters/index.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createAuditRouter } from './routes/audit.js';
 import { createDevicesRouter } from './routes/devices.js';
+import { createEventsRouter, createSnapshotsRouter } from './routes/events.js';
 
 /**
  * @param {object} deps
  * @param {import('node:sqlite').DatabaseSync} deps.db
  * @param {(event: object) => object} deps.ingest        from createIngest()
+ * @param {{ getState: Function }} deps.gate              from createGate()
  * @param {{ take: (key: string) => boolean }} deps.ingestLimiter
+ * @param {(type: string, data: object) => void} [deps.broadcast]  live updates to browsers
  * @param {{ disconnectSession: Function }} [deps.hub]    WebSocket hub, for logout
  * @param {object} [deps.loginLimiter]                   tests pass one with a fake clock
  * @param {number} [deps.ingestMaxBytes]
+ * @param {string} [deps.snapshotDir]
  * @param {(message: string) => void} [deps.log]
  */
 export function createApp({
   db,
   ingest,
+  gate,
   ingestLimiter,
+  broadcast = () => {},
   hub,
   loginLimiter = createAttemptLimiter({ maxAttempts: config.loginMaxFailures, windowMs: config.loginWindowSeconds * 1000 }),
   ingestMaxBytes = config.ingestMaxBytes,
+  snapshotDir = config.snapshotDir,
   log = console.warn,
 }) {
   const app = express();
   app.disable('x-powered-by');
   app.locals.db = db; // for requireLogin
+  app.use(securityHeaders);
   app.use(cookieParser());
 
   const audit = createAuditLog(db);
@@ -50,11 +58,13 @@ export function createApp({
   });
 
   // Camera and simulator inputs. Each adapter reads its own body (JSON, form, multipart).
-  mountAdapters(app, { db, ingest, limiter: ingestLimiter, maxBytes: ingestMaxBytes, log });
+  mountAdapters(app, { db, ingest, limiter: ingestLimiter, maxBytes: ingestMaxBytes, broadcast, log });
 
   app.use('/api/auth', createAuthRouter({ db, audit, loginLimiter, hub }));
   app.use('/api/audit', createAuditRouter({ audit }));
-  app.use('/api', createDevicesRouter());
+  app.use('/api/events', createEventsRouter({ db }));
+  app.use('/api', createDevicesRouter({ db, gate }));
+  app.use('/snapshots', createSnapshotsRouter({ snapshotDir }));
 
   app.use(express.static(config.publicDir));
 
@@ -73,4 +83,28 @@ export function createApp({
   });
 
   return app;
+}
+
+// The pages only load their own scripts, styles and images, and talk only to this server.
+// If an XSS bug ever slipped in, the browser would still refuse to run injected inline
+// scripts or send data elsewhere. Pages never use inline <script> or style="" attributes.
+function securityHeaders(req, res, next) {
+  const host = req.headers.host ?? '';
+  res.set({
+    'Content-Security-Policy': [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self'",
+      "img-src 'self' data:",
+      // 'self' does not cover ws:// in every browser, so the WebSocket origin is listed too.
+      `connect-src 'self' ws://${host} wss://${host}`,
+      "object-src 'none'",
+      "base-uri 'none'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+    ].join('; '),
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'same-origin',
+  });
+  next();
 }

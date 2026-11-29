@@ -50,9 +50,12 @@ export function listAdapters() {
  * @param {(event: object) => object} deps.ingest       from createIngest()
  * @param {{ take: (key: string) => boolean }} deps.limiter  per-device token bucket
  * @param {number} [deps.maxBytes]                      largest accepted request body
+ * @param {(type: string, data: object) => void} [deps.broadcast]  live updates to browsers
  * @param {(message: string) => void} [deps.log]
  */
-export function mountAdapters(app, { db, ingest, limiter, maxBytes = config.ingestMaxBytes, log = console.warn }) {
+export function mountAdapters(app, {
+  db, ingest, limiter, maxBytes = config.ingestMaxBytes, broadcast = () => {}, log = console.warn,
+}) {
   const DEVICE_COLUMNS = 'id, name, adapter_type, direction, enabled';
   const sql = {
     byToken: db.prepare(`SELECT ${DEVICE_COLUMNS} FROM devices WHERE token_hash = ? AND adapter_type = ?`),
@@ -96,8 +99,13 @@ export function mountAdapters(app, { db, ingest, limiter, maxBytes = config.inge
 
         try {
           const events = await adapter.parse(req, device);
-          // A heartbeat carries no read but still shows the device is alive.
-          if (events.length === 0) sql.touch.run(nowSeconds(), device.id);
+          // A heartbeat carries no read but still shows the device is alive. (For reads the
+          // browsers learn the same from event:new, so no extra message is needed.)
+          if (events.length === 0) {
+            const seenAt = nowSeconds();
+            sql.touch.run(seenAt, device.id);
+            broadcast('device:status', { id: device.id, last_seen_at: seenAt, enabled: device.enabled });
+          }
           const results = events.map((event) => ingest(event));
           adapter.respond(res, { httpStatus: 200, results });
         } catch (err) {

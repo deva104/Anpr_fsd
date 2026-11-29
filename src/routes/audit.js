@@ -1,17 +1,10 @@
 // GET /api/audit?page=&size=   (admin)
 import express from 'express';
 import { requireLogin, requireRole } from '../auth.js';
+import { queryInt } from './query.js';
 
 const DEFAULT_SIZE = 50;
 const MAX_SIZE = 200;
-
-/** A whole number from the query string within [min, max], the fallback if absent, or null if invalid. */
-export function queryInt(value, fallback, min, max) {
-  if (value === undefined || value === '') return fallback;
-  if (!/^\d+$/.test(value)) return null;
-  const number = Number(value);
-  return number >= min && number <= max ? number : null;
-}
 
 export function createAuditRouter({ audit }) {
   const router = express.Router();
