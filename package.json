@@ -1,0 +1,26 @@
+{
+  "name": "gate-console",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Gate console for a housing society or campus: number-plate events, allow/block/review decisions, live guard view and a simulated barrier.",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "seed": "node tools/seed.js",
+    "test": "node --test",
+    "e2e": "node tools/e2e.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cookie-parser": "^1.4.7",
+    "express": "^5.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "multer": "^2.5.0",
+    "ws": "^8.23.1"
+  }
+}
