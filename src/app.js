@@ -1,0 +1,54 @@
+// Builds the Express app from its dependencies. Kept apart from server.js so tests can run
+// the real routes against an in-memory database on a random port.
+import express from 'express';
+import cookieParser from 'cookie-parser';
+import config from './config.js';
+import { nowSeconds } from './db.js';
+import { mountAdapters } from './adapters/index.js';
+
+/**
+ * @param {object} deps
+ * @param {import('node:sqlite').DatabaseSync} deps.db
+ * @param {(event: object) => object} deps.ingest        from createIngest()
+ * @param {{ take: (key: string) => boolean }} deps.ingestLimiter
+ * @param {number} [deps.ingestMaxBytes]
+ * @param {(message: string) => void} [deps.log]
+ */
+export function createApp({ db, ingest, ingestLimiter, ingestMaxBytes = config.ingestMaxBytes, log = console.warn }) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(cookieParser());
+
+  const startedAt = nowSeconds();
+
+  // "ok" means the database answers a query, not only that the process is alive.
+  app.get('/api/health', (req, res) => {
+    try {
+      db.prepare('SELECT 1').get();
+    } catch {
+      return res.status(503).json({ error: 'database unavailable' });
+    }
+    const time = nowSeconds();
+    res.json({ status: 'ok', db: 'ok', time, uptimeSeconds: time - startedAt });
+  });
+
+  // Camera and simulator inputs. Each adapter reads its own body (JSON, form, multipart).
+  mountAdapters(app, { db, ingest, limiter: ingestLimiter, maxBytes: ingestMaxBytes, log });
+
+  app.use(express.static(config.publicDir));
+
+  // Unknown API paths get JSON, not the static file server's HTML 404 page.
+  app.use('/api', (req, res) => {
+    res.status(404).json({ error: 'not found' });
+  });
+
+  // Last-resort error handler: JSON only, and never a stack trace to the client.
+  app.use((err, req, res, next) => {
+    const status = Number.isInteger(err.status) && err.status >= 400 && err.status < 600 ? err.status : 500;
+    if (status >= 500) console.error(err);
+    if (res.headersSent) return next(err);
+    res.status(status).json({ error: err.expose ? err.message : 'internal server error' });
+  });
+
+  return app;
+}
