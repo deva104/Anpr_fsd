@@ -1,5 +1,8 @@
 // DOM helpers shared by every page. Server data is only ever inserted as text (text nodes
 // and textContent), never parsed as HTML, so a plate or name can never inject markup.
+import { formatPlate } from './plates.js';
+
+export { formatPlate };
 
 /**
  * Create an element: el('td', { className: 'num' }, 'text', childNode, ...).
@@ -41,15 +44,6 @@ export function badge(decision) {
   return el('span', { className: 'badge', dataset: { decision } }, DECISION_LABEL[decision] ?? decision);
 }
 
-/** "KA05MG1909" -> "KA 05 MG 1909", "22BH6543C" -> "22 BH 6543 C"; anything else unchanged. */
-export function formatPlate(plate) {
-  const standard = /^([A-Z]{2})(\d{1,2})([A-Z]{0,3})(\d{4})$/.exec(plate);
-  if (standard) return standard.slice(1).filter(Boolean).join(' ');
-  const bh = /^(\d{2})(BH)(\d{4})([A-Z]{1,2})$/.exec(plate);
-  if (bh) return bh.slice(1).join(' ');
-  return plate;
-}
-
 /** A number plate drawn like an Indian one: white, black border, blue "IND" strip. */
 export function plateBox(plate, { large = false } = {}) {
   return el('span', { className: large ? 'plate plate-large' : 'plate', role: 'img', 'aria-label': `Number plate ${plate}` },
@@ -64,12 +58,38 @@ const dateAndTime = new Intl.DateTimeFormat('en-IN', {
   timeZone: ZONE, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
 });
 const dayOf = new Intl.DateTimeFormat('en-IN', { timeZone: ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
+const dateOnly = new Intl.DateTimeFormat('en-IN', { timeZone: ZONE, day: 'numeric', month: 'short', year: 'numeric' });
 
 /** Epoch seconds -> "14:05:09" for today, "28 Nov 2026, 14:05:09" for other days. */
 export function formatTime(epochSeconds) {
   if (epochSeconds === null || epochSeconds === undefined) return '';
   const date = new Date(epochSeconds * 1000);
   return dayOf.format(date) === dayOf.format(new Date()) ? timeOnly.format(date) : dateAndTime.format(date);
+}
+
+/** Epoch seconds -> "29 Nov 2026" (India time). */
+export function formatDate(epochSeconds) {
+  if (epochSeconds === null || epochSeconds === undefined) return '';
+  return dateOnly.format(new Date(epochSeconds * 1000));
+}
+
+/** Epoch seconds -> "2026-11-29", the India-time day, as an <input type="date"> value. */
+export function toDateInput(epochSeconds) {
+  if (epochSeconds === null || epochSeconds === undefined) return '';
+  const parts = Object.fromEntries(dayOf.formatToParts(new Date(epochSeconds * 1000)).map((p) => [p.type, p.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+/**
+ * Wrap fn so it runs only once calls stop for `ms` milliseconds (for search-as-you-type).
+ * The timer lives in the closure, so each debounced function has its own.
+ */
+export function debounce(fn, ms) {
+  let timer = null;
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), ms);
+  };
 }
 
 let toastRegion = null;

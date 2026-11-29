@@ -1,20 +1,15 @@
 // Cleaning of values that arrive from cameras and the simulator.
 import { ValidationError } from './errors.js';
+// The plate rules live in one file that the browser loads too, so the vehicle form checks
+// plates with exactly the same code as the server.
+import { normalizePlate, isRegistryPlate } from '../../public/js/plates.js';
+
+export { normalizePlate, isRegistryPlate };
 
 export const PLATE_MIN_LENGTH = 4;
 export const PLATE_MAX_LENGTH = 12;
 // plate_raw is stored exactly as received, so cap it to keep junk out of the database.
 const PLATE_RAW_MAX_LENGTH = 64;
-
-/**
- * "ka-05 mg 1909" -> "KA05MG1909". Keeps only ASCII letters and digits, upper-cased.
- * Non-ASCII characters are removed *before* upper-casing, because toUpperCase() maps a few
- * of them onto ASCII letters (for example the dotless "ı" becomes "I").
- */
-export function normalizePlate(raw) {
-  if (typeof raw !== 'string') return '';
-  return raw.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-}
 
 /** Normalise a plate read and reject ones too short or long to be a number plate. */
 export function checkPlateRead(raw) {
@@ -44,11 +39,3 @@ export function normalizeDirection(value) {
   return direction;
 }
 
-// Indian registration formats, used only when adding vehicles to the registry. Camera reads
-// are never rejected with these: a misread still has to reach the review queue.
-const STANDARD_PLATE = /^[A-Z]{2}\d{1,2}[A-Z]{0,3}\d{4}$/; // KA05MG1909
-const BH_SERIES_PLATE = /^\d{2}BH\d{4}[A-Z]{1,2}$/;        // 22BH6543C
-
-export function isRegistryPlate(plate) {
-  return STANDARD_PLATE.test(plate) || BH_SERIES_PLATE.test(plate);
-}

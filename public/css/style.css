@@ -145,12 +145,17 @@ input, select, textarea {
 }
 input[type="range"] { padding: 0; accent-color: var(--accent); }
 input[type="checkbox"] { accent-color: var(--accent); }
-input:user-invalid { border-color: var(--blocked); }
+textarea { resize: vertical; }
+input:user-invalid, [aria-invalid="true"] { border-color: var(--blocked); }
 
 fieldset { border: 1px solid var(--border); border-radius: var(--radius); margin: 0; padding: 6px 8px 8px; }
 legend { font-size: 0.85rem; color: var(--muted); padding: 0 4px; }
 
-.field { display: flex; flex-direction: column; gap: 2px; }
+.field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hint { font-size: 0.8rem; color: var(--muted); }
+/* The message under a field that failed a check; takes no space while empty. */
+.field-error { font-size: 0.85rem; color: var(--blocked); }
+.field-error:empty { display: none; }
 .form-error {
   color: var(--blocked);
   background: var(--blocked-bg);
@@ -384,4 +389,35 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
   .queue li { grid-template-columns: auto minmax(0, 1fr); }
   .queue .actions { grid-column: 1 / -1; justify-content: flex-end; }
   .feed-table .col-reason, .feed-table .col-device { display: none; }
+}
+
+/* =====================================================================
+   Page: vehicles.html
+   ===================================================================== */
+.toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 16px; margin-bottom: 8px; }
+.search-form { display: flex; flex-direction: column; gap: 2px; }
+.search-form input { width: min(300px, 100%); }
+.toolbar p { margin: 0 0 4px; }
+
+.vehicles-table td { white-space: nowrap; }
+.vehicles-table .col-notes { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+.vehicles-table td.col-actions { width: 1%; }
+.row-actions { display: flex; justify-content: flex-end; gap: 4px; }
+
+.vehicle-dialog { width: 100%; max-width: min(560px, calc(100vw - 32px)); }
+.vehicle-dialog h2 { margin-bottom: 10px; }
+.vehicle-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.vehicle-form .wide { grid-column: 1 / -1; }
+.vehicle-form .actions { margin-top: 4px; }
+.vehicle-form .form-error { margin: 0; }
+.pass-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+
+@media (max-width: 640px) {
+  .vehicle-form, .pass-dates { grid-template-columns: minmax(0, 1fr); }
+  /* Keep plate, owner, flat, status and pass in view; the rest is on wider screens. */
+  .vehicles-table .col-category, .vehicles-table .col-phone, .vehicles-table .col-notes { display: none; }
+  .vehicles-table .col-owner, .vehicles-table .pass { white-space: normal; }
+  .vehicles-table .plate-text { letter-spacing: 0; padding: 0 4px; }
+  .search-form { flex: 1; }
+  .search-form input { width: 100%; }
 }

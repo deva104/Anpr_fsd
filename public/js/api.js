@@ -2,10 +2,12 @@
 // ApiError, and sends the browser to the login page when the session has ended.
 
 export class ApiError extends Error {
-  constructor(status, message) {
+  /** data: the parsed error reply, e.g. { error, field } so a form can mark that field. */
+  constructor(status, message, data = null) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.data = data;
   }
 }
 
@@ -43,7 +45,7 @@ export async function api(path, { method = 'GET', body, redirectOn401 = true } =
   if (!response.ok) {
     // API routes reply { error }, ingest routes reply { status: 'error', reason }.
     const message = data?.error ?? data?.reason ?? `${response.status} ${response.statusText}`;
-    throw new ApiError(response.status, message);
+    throw new ApiError(response.status, message, data);
   }
   return data;
 }

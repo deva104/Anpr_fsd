@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vehicles - Gate Console</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/pages/vehicles.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/">Gate Console</a>
+    <nav aria-label="Main">
+      <ul>
+        <li><a href="/">Live Gate</a></li>
+        <li><a href="/vehicles.html">Vehicles</a></li>
+      </ul>
+    </nav>
+    <div class="user-box">
+      <span data-user></span>
+      <button type="button" data-logout>Log out</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel" aria-labelledby="vehicles-title">
+      <div class="panel-head">
+        <h1 id="vehicles-title">Vehicles</h1>
+        <button type="button" class="primary" id="add-vehicle" hidden>Add vehicle</button>
+      </div>
+
+      <div class="toolbar">
+        <form role="search" id="search-form" class="search-form">
+          <label for="search">Search</label>
+          <input type="search" id="search" name="q" maxlength="64" spellcheck="false" autocomplete="off"
+                 placeholder="Plate, owner or flat">
+        </form>
+        <p class="muted small" id="count" role="status"></p>
+      </div>
+      <p class="muted small" id="read-only" hidden>Read only. Ask an admin to add, change or block a vehicle.</p>
+
+      <div class="table-wrap">
+        <table class="vehicles-table">
+          <thead>
+            <tr>
+              <th scope="col">Plate</th>
+              <th scope="col">Owner</th>
+              <th scope="col">Flat</th>
+              <th scope="col" class="col-category">Category</th>
+              <th scope="col">Status</th>
+              <th scope="col">Pass</th>
+              <th scope="col" class="col-phone">Phone</th>
+              <th scope="col" class="col-notes">Notes</th>
+              <th scope="col" class="col-actions" hidden><span class="visually-hidden">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody id="vehicles-body"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="vehicles-empty" hidden></p>
+    </section>
+  </main>
+
+  <dialog id="vehicle-dialog" class="vehicle-dialog" aria-labelledby="vehicle-dialog-title">
+    <h2 id="vehicle-dialog-title">Add vehicle</h2>
+    <form id="vehicle-form" class="vehicle-form" novalidate autocomplete="off">
+      <div class="field">
+        <label for="v-plate">Plate</label>
+        <input id="v-plate" name="plate" required maxlength="20" spellcheck="false" autocapitalize="characters"
+               placeholder="KA05MG1909" aria-describedby="v-plate-hint v-plate-error" autofocus>
+        <span class="hint" id="v-plate-hint">Like KA05MG1909 or 22BH6543C. Spaces and dashes are ignored.</span>
+        <span class="field-error" id="v-plate-error"></span>
+      </div>
+      <div class="field">
+        <label for="v-owner">Owner name</label>
+        <input id="v-owner" name="owner_name" required maxlength="80" aria-describedby="v-owner-error">
+        <span class="field-error" id="v-owner-error"></span>
+      </div>
+      <div class="field">
+        <label for="v-flat">Flat <span class="muted">(optional)</span></label>
+        <input id="v-flat" name="flat" maxlength="20" placeholder="A-503" aria-describedby="v-flat-error">
+        <span class="field-error" id="v-flat-error"></span>
+      </div>
+      <div class="field">
+        <label for="v-phone">Phone <span class="muted">(optional)</span></label>
+        <input id="v-phone" name="phone" type="tel" maxlength="20" placeholder="98xxxxxxxx" aria-describedby="v-phone-error">
+        <span class="field-error" id="v-phone-error"></span>
+      </div>
+      <div class="field">
+        <label for="v-category">Category</label>
+        <select id="v-category" name="category" required aria-describedby="v-category-error">
+          <option value="">Choose...</option>
+          <option value="resident">Resident</option>
+          <option value="staff">Staff</option>
+          <option value="visitor">Visitor</option>
+          <option value="delivery">Delivery</option>
+        </select>
+        <span class="field-error" id="v-category-error"></span>
+      </div>
+      <div class="field">
+        <label for="v-status">Status</label>
+        <select id="v-status" name="status" aria-describedby="v-status-error">
+          <option value="allowed">Allowed</option>
+          <option value="blocked">Blocked (gate refuses it)</option>
+        </select>
+        <span class="field-error" id="v-status-error"></span>
+      </div>
+      <fieldset class="wide pass-dates">
+        <legend>Pass dates (optional, for visitors and deliveries)</legend>
+        <div class="field">
+          <label for="v-from">Valid from</label>
+          <input id="v-from" name="valid_from" type="date" aria-describedby="v-from-error">
+          <span class="field-error" id="v-from-error"></span>
+        </div>
+        <div class="field">
+          <label for="v-until">Valid until (whole day)</label>
+          <input id="v-until" name="valid_until" type="date" aria-describedby="v-until-error">
+          <span class="field-error" id="v-until-error"></span>
+        </div>
+      </fieldset>
+      <div class="field wide">
+        <label for="v-notes">Notes <span class="muted">(optional)</span></label>
+        <textarea id="v-notes" name="notes" rows="2" maxlength="500" aria-describedby="v-notes-error"></textarea>
+        <span class="field-error" id="v-notes-error"></span>
+      </div>
+      <p class="form-error wide" id="vehicle-form-error" role="alert" hidden></p>
+      <div class="actions wide">
+        <button type="button" id="vehicle-cancel">Cancel</button>
+        <button type="submit" class="primary" id="vehicle-save">Save</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

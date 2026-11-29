@@ -11,6 +11,7 @@ import { createAuthRouter } from './routes/auth.js';
 import { createAuditRouter } from './routes/audit.js';
 import { createDevicesRouter } from './routes/devices.js';
 import { createEventsRouter, createSnapshotsRouter } from './routes/events.js';
+import { createVehiclesRouter } from './routes/vehicles.js';
 
 /**
  * @param {object} deps
@@ -63,6 +64,7 @@ export function createApp({
   app.use('/api/auth', createAuthRouter({ db, audit, loginLimiter, hub }));
   app.use('/api/audit', createAuditRouter({ audit }));
   app.use('/api/events', createEventsRouter({ db }));
+  app.use('/api/vehicles', createVehiclesRouter({ db, audit }));
   app.use('/api', createDevicesRouter({ db, gate }));
   app.use('/snapshots', createSnapshotsRouter({ snapshotDir }));
 
