@@ -4,21 +4,38 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import config from './config.js';
 import { nowSeconds } from './db.js';
+import { createAuditLog } from './audit.js';
+import { createAttemptLimiter } from './ratelimit.js';
 import { mountAdapters } from './adapters/index.js';
+import { createAuthRouter } from './routes/auth.js';
+import { createAuditRouter } from './routes/audit.js';
+import { createDevicesRouter } from './routes/devices.js';
 
 /**
  * @param {object} deps
  * @param {import('node:sqlite').DatabaseSync} deps.db
  * @param {(event: object) => object} deps.ingest        from createIngest()
  * @param {{ take: (key: string) => boolean }} deps.ingestLimiter
+ * @param {{ disconnectSession: Function }} [deps.hub]    WebSocket hub, for logout
+ * @param {object} [deps.loginLimiter]                   tests pass one with a fake clock
  * @param {number} [deps.ingestMaxBytes]
  * @param {(message: string) => void} [deps.log]
  */
-export function createApp({ db, ingest, ingestLimiter, ingestMaxBytes = config.ingestMaxBytes, log = console.warn }) {
+export function createApp({
+  db,
+  ingest,
+  ingestLimiter,
+  hub,
+  loginLimiter = createAttemptLimiter({ maxAttempts: config.loginMaxFailures, windowMs: config.loginWindowSeconds * 1000 }),
+  ingestMaxBytes = config.ingestMaxBytes,
+  log = console.warn,
+}) {
   const app = express();
   app.disable('x-powered-by');
+  app.locals.db = db; // for requireLogin
   app.use(cookieParser());
 
+  const audit = createAuditLog(db);
   const startedAt = nowSeconds();
 
   // "ok" means the database answers a query, not only that the process is alive.
@@ -35,6 +52,10 @@ export function createApp({ db, ingest, ingestLimiter, ingestMaxBytes = config.i
   // Camera and simulator inputs. Each adapter reads its own body (JSON, form, multipart).
   mountAdapters(app, { db, ingest, limiter: ingestLimiter, maxBytes: ingestMaxBytes, log });
 
+  app.use('/api/auth', createAuthRouter({ db, audit, loginLimiter, hub }));
+  app.use('/api/audit', createAuditRouter({ audit }));
+  app.use('/api', createDevicesRouter());
+
   app.use(express.static(config.publicDir));
 
   // Unknown API paths get JSON, not the static file server's HTML 404 page.
@@ -44,9 +65,10 @@ export function createApp({ db, ingest, ingestLimiter, ingestMaxBytes = config.i
 
   // Last-resort error handler: JSON only, and never a stack trace to the client.
   app.use((err, req, res, next) => {
+    if (res.headersSent) return next(err);
+    if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'invalid JSON' });
     const status = Number.isInteger(err.status) && err.status >= 400 && err.status < 600 ? err.status : 500;
     if (status >= 500) console.error(err);
-    if (res.headersSent) return next(err);
     res.status(status).json({ error: err.expose ? err.message : 'internal server error' });
   });
 

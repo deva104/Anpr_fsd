@@ -6,29 +6,28 @@ import { createApp } from './app.js';
 import { createGate } from './pipeline/gate.js';
 import { createIngest } from './pipeline/ingest.js';
 import { createTokenBucket } from './ratelimit.js';
+import { createHub } from './ws.js';
 
 const db = getDb();
 mkdirSync(config.snapshotDir, { recursive: true });
 
-// Phase 4 replaces this with the WebSocket hub. Until then, print what browsers would receive.
-function broadcast(type, data) {
-  if (type === 'event:new' || type === 'event:updated') console.log(`[${type}] #${data.id} ${data.plate} ${data.decision} (${data.reason})`);
-  else if (type === 'gate:command') console.log(`[${type}] ${data.action} device ${data.deviceId} (${data.trigger})`);
-}
-
-const gate = createGate({ db, broadcast });
-const ingest = createIngest({ db, gate, broadcast });
+// The hub exists before the HTTP server, because the gate and pipeline need broadcast().
+const hub = createHub({ db });
+const gate = createGate({ db, broadcast: hub.broadcast });
+const ingest = createIngest({ db, gate, broadcast: hub.broadcast });
 const ingestLimiter = createTokenBucket({
   capacity: config.ingestRatePerSecond,
   refillPerSecond: config.ingestRatePerSecond,
 });
 
-const app = createApp({ db, ingest, ingestLimiter });
+const app = createApp({ db, ingest, ingestLimiter, hub });
 
 const server = app.listen(config.port, () => {
   console.log(`Gate Console listening on http://localhost:${config.port}`);
   console.log(`Database: ${config.dbPath}`);
 });
+
+hub.attach(server);
 
 server.on('error', (err) => {
   if (err.code === 'EADDRINUSE') console.error(`Port ${config.port} is already in use. Set PORT in .env or stop the other process.`);
@@ -39,6 +38,7 @@ server.on('error', (err) => {
 // Close the database cleanly so the WAL file is checkpointed on Ctrl+C.
 function shutdown() {
   gate.stop();
+  hub.close();
   server.close(() => {
     closeDb();
     process.exit(0);

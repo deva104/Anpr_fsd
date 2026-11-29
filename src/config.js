@@ -51,6 +51,9 @@ const config = Object.freeze({
   gateOpenSeconds: intEnv('GATE_OPEN_SECONDS', 5, 1, 300),
   ingestMaxBytes: intEnv('INGEST_MAX_BYTES', 5 * 1024 * 1024, 1024, 50 * 1024 * 1024),
   ingestRatePerSecond: intEnv('INGEST_RATE_PER_SECOND', 20, 1, 1000),
+  // Fixed by design rather than configurable: 5 failed logins per username per 10 minutes.
+  loginMaxFailures: 5,
+  loginWindowSeconds: 10 * 60,
 });
 
 export default config;

@@ -1,5 +1,4 @@
-// Credentials: user passwords, login sessions and device tokens.
-// The login/logout routes, role middleware and login rate limit are added in Phase 4.
+// Credentials: user passwords, login sessions, route guards and device tokens.
 import { createHash, randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -27,13 +26,23 @@ export function signSessionToken(user) {
   });
 }
 
+/** Options for the session cookie. Also needed to clear it, which must match path and flags. */
+export function sessionCookieOptions(req) {
+  return {
+    httpOnly: true,          // page scripts cannot read it, so an XSS bug cannot steal the session
+    sameSite: 'strict',      // never sent from another site's page: blocks CSRF and cross-site WebSockets
+    secure: req.secure,      // Secure when the request came over HTTPS; plain HTTP on a LAN still works
+    path: '/',
+    maxAge: SESSION_HOURS * 60 * 60 * 1000,
+  };
+}
+
 /**
- * The logged-in user for a request (needs cookie-parser), or null.
- * The user is read fresh from the database on every request, so deactivating an account
- * or changing its role takes effect immediately instead of when the 12 h token runs out.
+ * Check a session token and load its user. Returns { user, expiresAt } or null.
+ * The user is read fresh from the database every time, so deactivating an account or
+ * changing its role takes effect immediately instead of when the 12 h token runs out.
  */
-export function userFromRequest(req, db) {
-  const token = req.cookies?.[SESSION_COOKIE];
+export function verifySession(token, db) {
   if (typeof token !== 'string' || token === '') return null;
   let payload;
   try {
@@ -44,7 +53,52 @@ export function userFromRequest(req, db) {
   }
   const id = Number(payload.sub);
   if (!Number.isInteger(id)) return null;
-  return db.prepare('SELECT id, username, role FROM users WHERE id = ? AND active = 1').get(id) ?? null;
+  const user = db.prepare('SELECT id, username, role FROM users WHERE id = ? AND active = 1').get(id);
+  return user ? { user: { ...user }, expiresAt: payload.exp } : null;
+}
+
+/** The logged-in user for an Express request (needs cookie-parser), or null. */
+export function userFromRequest(req, db) {
+  return verifySession(req.cookies?.[SESSION_COOKIE], db)?.user ?? null;
+}
+
+/**
+ * Cookies from a raw Cookie header. Used for the WebSocket upgrade, which arrives before
+ * (and outside) Express, so cookie-parser never sees it.
+ */
+export function parseCookies(header) {
+  const cookies = {};
+  if (typeof header !== 'string') return cookies;
+  for (const part of header.split(';')) {
+    const at = part.indexOf('=');
+    if (at === -1) continue;
+    const name = part.slice(0, at).trim();
+    if (!name) continue;
+    const value = part.slice(at + 1).trim();
+    try {
+      cookies[name] = decodeURIComponent(value);
+    } catch {
+      cookies[name] = value;
+    }
+  }
+  return cookies;
+}
+
+/** Route guard: 401 unless logged in. Sets req.user. */
+export function requireLogin(req, res, next) {
+  const user = userFromRequest(req, req.app.locals.db);
+  if (!user) return res.status(401).json({ error: 'login required' });
+  req.user = user;
+  next();
+}
+
+/** Route guard, used after requireLogin: 403 unless the user has this role. */
+export function requireRole(role) {
+  return (req, res, next) => {
+    if (!req.user) return res.status(401).json({ error: 'login required' });
+    if (req.user.role !== role) return res.status(403).json({ error: `${role} only` });
+    next();
+  };
 }
 
 // Device tokens are 32 random bytes, so a fast sha256 is enough to store them safely

@@ -1,15 +1,18 @@
-// Shared setup for HTTP tests: the real app and routes, an in-memory database, a fake
-// clock and a broadcast spy, listening on a random local port. (node --test also loads
-// this file; it defines no tests, so nothing runs.)
+// Shared setup for HTTP tests: the real app, routes and WebSocket hub, an in-memory
+// database, a fake clock and a broadcast spy, listening on a random local port.
+// (node --test also loads this file; it defines no tests, so nothing runs.)
 import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import bcrypt from 'bcryptjs';
+import WebSocket from 'ws';
 import { openDb } from '../src/db.js';
 import { createApp } from '../src/app.js';
 import { createGate } from '../src/pipeline/gate.js';
 import { createIngest } from '../src/pipeline/ingest.js';
-import { createTokenBucket } from '../src/ratelimit.js';
+import { createAttemptLimiter, createTokenBucket } from '../src/ratelimit.js';
+import { createHub } from '../src/ws.js';
 import { newDeviceToken, SESSION_COOKIE, signSessionToken } from '../src/auth.js';
 
 export const START = 1_800_000_000;
@@ -18,18 +21,27 @@ export const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 
 
 export const DEVICES = { manual: 1, camera: 2, disabledCamera: 3, exitCamera: 4 };
 export const USERS = { admin: 1, guard: 2, inactive: 3 };
+export const PASSWORDS = { admin: 'admin-pass', guard: 'guard-pass', 'old-guard': 'old-pass' };
 
 /**
  * @param {import('node:test').TestContext} t
- * @param {{ rate?: { capacity: number, refillPerSecond: number }, maxBytes?: number }} [options]
+ * @param {{ rate?: { capacity: number, refillPerSecond: number }, maxBytes?: number, heartbeatMs?: number }} [options]
  */
-export async function startTestServer(t, { rate = { capacity: 1000, refillPerSecond: 1000 }, maxBytes = 64 * 1024 } = {}) {
+export async function startTestServer(t, {
+  rate = { capacity: 1000, refillPerSecond: 1000 },
+  maxBytes = 64 * 1024,
+  heartbeatMs = 60_000,
+} = {}) {
   const db = openDb(':memory:');
   const tokens = { camera: newDeviceToken(), disabledCamera: newDeviceToken(), exitCamera: newDeviceToken() };
 
+  // Real bcrypt hashes, at the lowest cost so the tests stay fast.
+  const hash = (password) => bcrypt.hashSync(password, 4);
+  const addUser = db.prepare('INSERT INTO users (id, username, password_hash, role, active, created_at) VALUES (?, ?, ?, ?, ?, 0)');
+  addUser.run(USERS.admin, 'admin', hash(PASSWORDS.admin), 'admin', 1);
+  addUser.run(USERS.guard, 'guard', hash(PASSWORDS.guard), 'guard', 1);
+  addUser.run(USERS.inactive, 'old-guard', hash(PASSWORDS['old-guard']), 'guard', 0);
   db.exec(`
-    INSERT INTO users (id, username, password_hash, role, active, created_at) VALUES
-      (1, 'admin', 'x', 'admin', 1, 0), (2, 'guard', 'x', 'guard', 1, 0), (3, 'old-guard', 'x', 'guard', 0, 0);
     INSERT INTO vehicles (plate, owner_name, flat, category, status, created_at) VALUES
       ('KA05MG1909', 'D. Harale', 'A-503', 'resident', 'allowed', 0),
       ('MH12AB1234', 'Ex-tenant', 'B-101', 'resident', 'blocked', 0);
@@ -45,20 +57,29 @@ export async function startTestServer(t, { rate = { capacity: 1000, refillPerSec
   const now = () => clock;
   const messages = [];
   const logs = [];
-  const broadcast = (type, data) => messages.push({ type, data });
   const log = (message) => logs.push(message);
   const snapshotDir = mkdtempSync(join(tmpdir(), 'gate-http-'));
 
+  const hub = createHub({ db, heartbeatMs, log });
+  // Recorded for assertions and sent to real WebSocket clients.
+  const broadcast = (type, data) => {
+    messages.push({ type, data });
+    hub.broadcast(type, data);
+  };
   const gate = createGate({ db, broadcast, openMs: 50, now });
   const ingest = createIngest({ db, gate, broadcast, now, log, snapshotDir, debounceSeconds: 30, confAuto: 85 });
   const ingestLimiter = createTokenBucket(rate);
-  const app = createApp({ db, ingest, ingestLimiter, ingestMaxBytes: maxBytes, log });
+  const loginLimiter = createAttemptLimiter({ maxAttempts: 5, windowMs: 10 * 60 * 1000, now: () => clock * 1000 });
+  const app = createApp({ db, ingest, ingestLimiter, hub, loginLimiter, ingestMaxBytes: maxBytes, log });
 
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const base = `http://127.0.0.1:${server.address().port}`;
+  hub.attach(server);
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
 
   t.after(async () => {
+    hub.close();
     server.closeAllConnections(); // fetch keeps connections alive; do not wait for them to time out
     await new Promise((resolve) => server.close(resolve));
     gate.stop();
@@ -67,27 +88,71 @@ export async function startTestServer(t, { rate = { capacity: 1000, refillPerSec
   });
 
   return {
-    base, db, messages, logs, snapshotDir,
+    base, db, hub, messages, logs, snapshotDir,
+    wsUrl: `ws://127.0.0.1:${port}/ws`,
     tokens: { camera: tokens.camera.token, disabledCamera: tokens.disabledCamera.token, exitCamera: tokens.exitCamera.token },
     advance(seconds) { clock += seconds; },
     count: (table) => db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n,
     event: (id) => ({ ...db.prepare('SELECT * FROM events WHERE id = ?').get(id) }),
-    /** Cookie header for a logged-in user. */
+    audit: () => db.prepare('SELECT user_id, action, entity, entity_id, details FROM audit_log ORDER BY id').all().map((r) => ({ ...r })),
+    /** Cookie header for a logged-in user, without going through the login route. */
     cookieFor: (userId, role = 'guard') => `${SESSION_COOKIE}=${signSessionToken({ id: userId, role })}`,
+    /** Log in through the real route; returns the reply and the Cookie header to send back. */
+    async login(username, password = PASSWORDS[username]) {
+      const reply = await postJson(`${base}/api/auth/login`, { username, password });
+      const setCookie = reply.headers.get('set-cookie');
+      return { ...reply, setCookie, cookie: setCookie ? setCookie.split(';')[0] : null };
+    },
   };
 }
 
-/** POST JSON and return { status, body } with the reply parsed. */
+/** POST JSON and return { status, headers, body } with the reply parsed (null if empty). */
 export async function postJson(url, data, headers = {}) {
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
     body: typeof data === 'string' ? data : JSON.stringify(data),
   });
-  return { status: response.status, headers: response.headers, body: await response.json() };
+  const text = await response.text();
+  return { status: response.status, headers: response.headers, body: text ? JSON.parse(text) : null };
 }
 
 export async function postForm(url, form, headers = {}) {
   const response = await fetch(url, { method: 'POST', headers, body: form });
   return { status: response.status, headers: response.headers, body: await response.json() };
+}
+
+export async function getJson(url, headers = {}) {
+  const response = await fetch(url, { headers });
+  const text = await response.text();
+  return { status: response.status, headers: response.headers, body: text ? JSON.parse(text) : null };
+}
+
+/**
+ * Open a WebSocket. Resolves { ws, messages } once open, where messages collects every parsed
+ * message; rejects with err.statusCode if the server refuses the handshake.
+ */
+export function openSocket(url, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(url, { headers });
+    const messages = [];
+    ws.on('message', (raw) => messages.push(JSON.parse(raw)));
+    ws.once('open', () => resolve({ ws, messages }));
+    ws.once('unexpected-response', (req, res) => {
+      req.destroy();
+      reject(Object.assign(new Error(`handshake refused with ${res.statusCode}`), { statusCode: res.statusCode }));
+    });
+    ws.once('error', reject);
+  });
+}
+
+/** Wait until check() returns a truthy value, or fail after timeoutMs. */
+export async function waitFor(check, timeoutMs = 1000, what = 'condition') {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    const value = check();
+    if (value) return value;
+    if (Date.now() > until) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 }
