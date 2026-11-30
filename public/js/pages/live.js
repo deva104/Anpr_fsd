@@ -5,12 +5,11 @@ import { api } from '../api.js';
 import { connectLive } from '../ws.js';
 import { initNav } from '../nav.js';
 import { createAlarm } from '../alarm.js';
-import { DECISION_LABEL, badge, confirmDialog, el, formatTime, plateBox, toast } from '../ui.js';
+import { DECISION_LABEL, badge, confirmDialog, deviceStatus, el, formatTime, plateBox, toast } from '../ui.js';
 import { initSimulator } from './live-simulator.js';
 
 const FEED_SIZE = 25;
 const QUEUE_SIZE = 50;
-const ONLINE_WITHIN_SECONDS = 120;
 const NEEDS_GUARD = new Set(['review', 'unknown', 'expired']);
 
 const state = {
@@ -113,14 +112,7 @@ function renderLanes() {
   view.lanes.replaceChildren(...[...state.devices.values()].map((device) => {
     const barrier = state.barriers.get(device.id);
     const open = barrier?.state === 'open';
-    let status = 'idle';
-    if (!device.enabled) status = 'disabled';
-    else if (device.last_seen_at !== null && now - device.last_seen_at <= ONLINE_WITHIN_SECONDS) status = 'online';
-    const statusText = {
-      disabled: 'disabled',
-      online: 'online',
-      idle: device.last_seen_at === null ? 'not seen yet' : `last seen ${formatTime(device.last_seen_at)}`,
-    }[status];
+    const { status, text: statusText } = deviceStatus(device, now);
     return el('li', { className: 'lane', dataset: { gate: open ? 'open' : 'closed' } },
       el('span', { className: 'dot', dataset: { status }, title: statusText }),
       el('span', { className: 'visually-hidden' }, `${statusText}:`),
@@ -345,11 +337,15 @@ function listen(live) {
     renderLanes();
   });
 
-  live.on('device:status', ({ id, last_seen_at: lastSeen, enabled }) => {
-    const device = state.devices.get(id);
-    if (!device) return;
-    device.last_seen_at = lastSeen;
-    device.enabled = enabled;
+  // Sent for heartbeats and whenever an admin adds or changes a device, always with the
+  // whole device, so a lane added on the Devices page appears here at once.
+  live.on('device:status', (device) => {
+    const before = state.devices.get(device.id);
+    state.devices.set(device.id, { ...before, ...device });
+    // A heartbeat only moves last_seen_at. Rebuilding the simulator's device list then
+    // would close the list if a guard had it open, so only do it when the list changes.
+    const listChanged = !before || ['name', 'direction', 'enabled'].some((key) => before[key] !== device[key]);
+    if (listChanged) simulator.setDevices([...state.devices.values()]);
     renderLanes();
   });
 }

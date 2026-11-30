@@ -2,21 +2,10 @@
 // plate, guards read-only, audit rows, and the gate using a change straight away.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { USERS, getJson, postJson, startTestServer } from './helpers.js';
+import { USERS, getJson, postJson, sendJson as send, startTestServer } from './helpers.js';
 import { istDayStart } from '../src/routes/query.js';
 import * as serverRules from '../src/pipeline/normalize.js';
 import * as browserRules from '../public/js/plates.js';
-
-/** PUT or DELETE with a JSON body; returns { status, body }. */
-async function send(method, url, data, headers = {}) {
-  const response = await fetch(url, {
-    method,
-    headers: { 'Content-Type': 'application/json', ...headers },
-    body: data === undefined ? undefined : JSON.stringify(data),
-  });
-  const text = await response.text();
-  return { status: response.status, body: text ? JSON.parse(text) : null };
-}
 
 async function setup(t) {
   const s = await startTestServer(t);

@@ -1,5 +1,5 @@
 // Audit log: who did what, and when. Written by the routes that change things
-// (login/logout, vehicle changes; devices and event resolution in later phases).
+// (login/logout, vehicle and device changes; event resolution in a later phase).
 import { nowSeconds } from './db.js';
 
 /** Action names, so every writer uses the same spelling. */

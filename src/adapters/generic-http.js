@@ -35,6 +35,7 @@ function debugPayload(body, files) {
 export default {
   type: TYPE,
   label: 'Generic HTTP (JSON)',
+  usesToken: true,
   routes: [
     // Token in the URL, because many cameras only let you type a URL.
     { method: 'post', path: '/ingest/http/:token', upload: true },

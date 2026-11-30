@@ -65,7 +65,7 @@ export function createApp({
   app.use('/api/audit', createAuditRouter({ audit }));
   app.use('/api/events', createEventsRouter({ db }));
   app.use('/api/vehicles', createVehiclesRouter({ db, audit }));
-  app.use('/api', createDevicesRouter({ db, gate }));
+  app.use('/api', createDevicesRouter({ db, gate, audit, broadcast }));
   app.use('/snapshots', createSnapshotsRouter({ snapshotDir }));
 
   app.use(express.static(config.publicDir));

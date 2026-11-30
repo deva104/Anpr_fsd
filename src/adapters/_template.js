@@ -28,6 +28,9 @@ export default {
   type: TYPE,
   // Shown in the "Input type" list on the Devices page.
   label: 'Example camera',
+  // true: the Devices page creates a token for each device of this type, shows it once,
+  // and shows the camera URL built from the first route with a :token placeholder.
+  usesToken: true,
   // upload: true also reads form fields and multipart files ("image", "plateImage").
   routes: [{ method: 'post', path: '/ingest/example/:token', upload: true }],
 

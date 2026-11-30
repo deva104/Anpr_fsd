@@ -2,14 +2,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
-import { getAdapter, listAdapters } from '../src/adapters/index.js';
+import { getAdapter, ingestUrl, listAdapters } from '../src/adapters/index.js';
 import template from '../src/adapters/_template.js';
 import { DEVICES, USERS, postJson, startTestServer } from './helpers.js';
 
 test('the registry lists the manual and generic-http adapters, not the template', () => {
   assert.deepEqual(listAdapters(), [
-    { type: 'manual', label: 'Manual entry (simulator)' },
-    { type: 'generic-http', label: 'Generic HTTP (JSON)' },
+    { type: 'manual', label: 'Manual entry (simulator)', usesToken: false },
+    { type: 'generic-http', label: 'Generic HTTP (JSON)', usesToken: true },
   ]);
   assert.equal(getAdapter('generic-http').type, 'generic-http');
   assert.equal(getAdapter(template.type), null);
@@ -21,6 +21,14 @@ test('the template has every function an adapter needs', () => {
     assert.equal(typeof template[name], 'function', name);
   }
   assert.ok(template.routes.length > 0);
+  assert.equal(template.usesToken, true);
+  assert.equal(ingestUrl(template, 'http://gate.local', 'TOKEN123'), 'http://gate.local/ingest/example/TOKEN123');
+});
+
+test('the camera URL comes from the adapter route with a :token placeholder', () => {
+  assert.equal(ingestUrl(getAdapter('generic-http'), 'http://192.168.1.10:3000', 'TOKEN123'),
+    'http://192.168.1.10:3000/ingest/http/TOKEN123');
+  assert.equal(ingestUrl(getAdapter('manual'), 'http://gate.local', 'TOKEN123'), null);
 });
 
 test('setup instructions show the URL with the token, or a placeholder', () => {

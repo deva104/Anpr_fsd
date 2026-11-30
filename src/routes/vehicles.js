@@ -10,6 +10,7 @@ import { requireLogin, requireRole } from '../auth.js';
 import { AUDIT } from '../audit.js';
 import { nowSeconds } from '../db.js';
 import { isRegistryPlate, normalizePlate } from '../pipeline/normalize.js';
+import { badRequest, changesBetween, FieldError, oneOf, requireObject, text } from './fields.js';
 import { DAY_SECONDS, istDayStart, queryInt } from './query.js';
 
 export const CATEGORIES = ['resident', 'staff', 'visitor', 'delivery'];
@@ -20,38 +21,7 @@ const SQLITE_CONSTRAINT_UNIQUE = 2067;
 
 const COLUMNS = 'id, plate, owner_name, flat, phone, category, status, valid_from, valid_until, notes, created_at';
 
-/** A rejected field. field is null when the problem is the request as a whole. */
-class FieldError extends Error {
-  constructor(field, message) {
-    super(message);
-    this.field = field;
-  }
-}
-
 /* ---------- Reading and checking each field ---------- */
-
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
-const CONTROL_CHARS_EXCEPT_NEWLINES = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
-
-/** Optional (or required) single-line text, trimmed; '' and null mean "none". */
-function text(value, field, { label, max, required = false, multiline = false }) {
-  if (value === undefined || value === null || (typeof value === 'string' && value.trim() === '')) {
-    if (required) throw new FieldError(field, `${label} is required`);
-    return null;
-  }
-  if (typeof value !== 'string') throw new FieldError(field, `${label} must be text`);
-  const trimmed = value.trim();
-  if (trimmed.length > max) throw new FieldError(field, `${label} must be at most ${max} characters`);
-  if ((multiline ? CONTROL_CHARS_EXCEPT_NEWLINES : CONTROL_CHARS).test(trimmed)) {
-    throw new FieldError(field, `${label} contains characters that are not allowed`);
-  }
-  return trimmed;
-}
-
-function oneOf(value, field, allowed, label) {
-  if (!allowed.includes(value)) throw new FieldError(field, `${label} must be one of: ${allowed.join(', ')}`);
-  return value;
-}
 
 /**
  * A pass date: 'YYYY-MM-DD' (a day in India) or epoch seconds; '' or null clears it.
@@ -98,9 +68,7 @@ const FIELD_NAMES = Object.keys(FIELDS);
  * defaults to allowed); for an update only the fields present are read, the rest are kept.
  */
 function readVehicle(body, existing = null) {
-  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-    throw new FieldError(null, 'send the vehicle as a JSON object');
-  }
+  requireObject(body, 'vehicle');
   const row = existing ? { ...existing } : { status: 'allowed' };
   const names = existing ? FIELD_NAMES.filter((name) => Object.hasOwn(body, name)) : FIELD_NAMES;
   if (names.length === 0) throw new FieldError(null, `nothing to change; send any of: ${FIELD_NAMES.join(', ')}`);
@@ -113,15 +81,6 @@ function readVehicle(body, existing = null) {
     throw new FieldError('valid_until', 'Valid until must not be before valid from');
   }
   return row;
-}
-
-/** Field -> [before, after] for the audit log. */
-function changesBetween(before, after) {
-  const changes = {};
-  for (const name of FIELD_NAMES) {
-    if (before[name] !== after[name]) changes[name] = [before[name], after[name]];
-  }
-  return changes;
 }
 
 const isDuplicatePlate = (err) => err?.code === 'ERR_SQLITE_ERROR' && err.errcode === SQLITE_CONSTRAINT_UNIQUE;
@@ -155,7 +114,6 @@ export function createVehiclesRouter({ db, audit, now = nowSeconds }) {
   const values = (row) => [row.plate, row.owner_name, row.flat, row.phone, row.category, row.status,
     row.valid_from, row.valid_until, row.notes];
 
-  const badRequest = (res, err) => res.status(400).json(err.field ? { error: err.message, field: err.field } : { error: err.message });
   const duplicate = (res, plate) => res.status(409).json({ error: `${plate} is already registered`, field: 'plate' });
   const findVehicle = (req) => {
     const id = queryInt(req.params.id, null, 1, Number.MAX_SAFE_INTEGER);
@@ -221,7 +179,7 @@ export function createVehiclesRouter({ db, audit, now = nowSeconds }) {
       if (err instanceof FieldError) return badRequest(res, err);
       throw err;
     }
-    const changes = changesBetween(existing, row);
+    const changes = changesBetween(existing, row, FIELD_NAMES);
     if (Object.keys(changes).length > 0) {
       try {
         sql.update.run(...values(row), existing.id);

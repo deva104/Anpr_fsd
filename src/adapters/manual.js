@@ -7,6 +7,8 @@ import { jsonReply } from './shared.js';
 export default {
   type: 'manual',
   label: 'Manual entry (simulator)',
+  // The logged-in user is checked instead, so these devices get no token.
+  usesToken: false,
   // JSON only: the simulator never uploads images.
   routes: [{ method: 'post', path: '/api/ingest/manual', upload: false }],
 

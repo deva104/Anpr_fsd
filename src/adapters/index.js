@@ -22,6 +22,7 @@ function checkAdapter(adapter) {
     if (typeof adapter[name] !== 'function') throw new Error(`adapter ${adapter.type} is missing ${name}()`);
   }
   if (!Array.isArray(adapter.routes) || adapter.routes.length === 0) throw new Error(`adapter ${adapter.type} has no routes`);
+  if (typeof adapter.usesToken !== 'boolean') throw new Error(`adapter ${adapter.type} must say usesToken: true or false`);
 }
 
 const registry = new Map(); // type -> adapter
@@ -35,9 +36,38 @@ export function getAdapter(type) {
   return registry.get(type) ?? null;
 }
 
+/**
+ * A device row as the API and the browsers see it: never the token hash, the token's last
+ * 4 characters only for admins (to tell which token a camera has), and the adapter's label.
+ */
+export function publicDevice(row, { withTokenHint = false } = {}) {
+  const device = {
+    id: row.id,
+    name: row.name,
+    adapter_type: row.adapter_type,
+    // A device whose adapter file was removed still lists, but can no longer send reads.
+    adapter_label: getAdapter(row.adapter_type)?.label ?? `${row.adapter_type} (not installed)`,
+    direction: row.direction,
+    enabled: Boolean(row.enabled),
+    last_seen_at: row.last_seen_at ?? null,
+    created_at: row.created_at,
+  };
+  if (withTokenHint) device.token_hint = row.token_hint ?? null;
+  return device;
+}
+
 /** Type and label of every registered adapter, for the Devices page. */
 export function listAdapters() {
-  return [...registry.values()].map(({ type, label }) => ({ type, label }));
+  return [...registry.values()].map(({ type, label, usesToken }) => ({ type, label, usesToken }));
+}
+
+/**
+ * The URL a camera of this type posts to: the adapter's first route with a :token
+ * placeholder, filled in. null for adapters without one (manual entry).
+ */
+export function ingestUrl(adapter, baseUrl, token) {
+  const route = adapter.routes.find(({ path }) => path.includes(':token'));
+  return route ? `${baseUrl}${route.path.replace(':token', token)}` : null;
 }
 
 /**
@@ -56,7 +86,7 @@ export function listAdapters() {
 export function mountAdapters(app, {
   db, ingest, limiter, maxBytes = config.ingestMaxBytes, broadcast = () => {}, log = console.warn,
 }) {
-  const DEVICE_COLUMNS = 'id, name, adapter_type, direction, enabled';
+  const DEVICE_COLUMNS = 'id, name, adapter_type, direction, enabled, last_seen_at, created_at';
   const sql = {
     byToken: db.prepare(`SELECT ${DEVICE_COLUMNS} FROM devices WHERE token_hash = ? AND adapter_type = ?`),
     byId: db.prepare(`SELECT ${DEVICE_COLUMNS} FROM devices WHERE id = ?`),
@@ -104,7 +134,7 @@ export function mountAdapters(app, {
           if (events.length === 0) {
             const seenAt = nowSeconds();
             sql.touch.run(seenAt, device.id);
-            broadcast('device:status', { id: device.id, last_seen_at: seenAt, enabled: device.enabled });
+            broadcast('device:status', publicDevice({ ...device, last_seen_at: seenAt }));
           }
           const results = events.map((event) => ingest(event));
           adapter.respond(res, { httpStatus: 200, results });

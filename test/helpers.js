@@ -119,6 +119,17 @@ export async function postJson(url, data, headers = {}) {
   return { status: response.status, headers: response.headers, body: text ? JSON.parse(text) : null };
 }
 
+/** Any method with an optional JSON body (PUT, DELETE, PATCH); returns { status, body }. */
+export async function sendJson(method, url, data, headers = {}) {
+  const response = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: data === undefined ? undefined : JSON.stringify(data),
+  });
+  const text = await response.text();
+  return { status: response.status, body: text ? JSON.parse(text) : null };
+}
+
 export async function postForm(url, form, headers = {}) {
   const response = await fetch(url, { method: 'POST', headers, body: form });
   return { status: response.status, headers: response.headers, body: await response.json() };

@@ -165,7 +165,10 @@ legend { font-size: 0.85rem; color: var(--muted); padding: 0 4px; }
 }
 
 /* ---------- Tables ---------- */
-.table-wrap { overflow-x: auto; }
+/* position: relative makes the wrapper the containing block of absolutely positioned
+   children (the visually-hidden "Actions" header), so its scroll area clips them too;
+   otherwise they stick out past the wrapper and make the whole page scroll sideways. */
+.table-wrap { overflow-x: auto; position: relative; }
 
 table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 th, td { padding: 4px 8px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; }
@@ -420,4 +423,50 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
   .vehicles-table .plate-text { letter-spacing: 0; padding: 0 4px; }
   .search-form { flex: 1; }
   .search-form input { width: 100%; }
+}
+
+/* =====================================================================
+   Page: devices.html
+   ===================================================================== */
+.devices-table td { white-space: nowrap; }
+.devices-table td.col-actions { width: 1%; }
+.devices-table tr[data-enabled="false"] td { color: var(--muted); }
+.devices-table .seen .dot { margin-right: 6px; vertical-align: -1px; }
+
+.device-dialog { width: 100%; }
+.device-dialog h2, .setup-dialog h2 { margin-bottom: 10px; }
+.device-form { display: flex; flex-direction: column; gap: 8px; }
+.device-form .actions { margin-top: 4px; }
+.device-form .form-error { margin: 0; }
+
+.setup-dialog { width: 100%; max-width: min(720px, calc(100vw - 32px)); }
+.once-warning {
+  color: var(--expired);
+  background: var(--expired-bg);
+  border: 1px solid var(--expired);
+  border-radius: var(--radius);
+  padding: 6px 8px;
+}
+.copy-row { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+.copy-field { display: flex; gap: 6px; }
+.copy-field input { flex: 1; min-width: 0; }
+.copy-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; font-size: 0.9rem; }
+.setup-text {
+  margin: 0;
+  padding: 8px;
+  max-height: 40vh;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere; /* a long camera URL wraps instead of widening the dialog */
+}
+#setup-copy-status { margin: 0; min-height: 1.4em; }
+
+@media (max-width: 640px) {
+  /* Name, direction, last seen, enabled and the buttons stay in view; the table scrolls for the rest. */
+  .devices-table .col-type, .devices-table .col-token { display: none; }
 }

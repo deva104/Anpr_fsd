@@ -80,14 +80,17 @@ test('GET /api/events/:id returns one event with its debug payload; unknown ids 
   for (const id of ['999', 'abc', '0']) assert.equal((await getJson(`${s.base}/api/events/${id}`, cookie)).status, 404, id);
 });
 
-test('GET /api/devices lists lanes without any token data, for guards too', async (t) => {
+test('GET /api/devices lists lanes without any token data for guards', async (t) => {
   const s = await startTestServer(t);
   const reply = await getJson(`${s.base}/api/devices`, { Cookie: s.cookieFor(USERS.guard) });
   assert.equal(reply.status, 200);
   assert.deepEqual(reply.body.devices.map((d) => d.name), ['Manual gate', 'Main gate camera', 'Old camera', 'Exit camera']);
   for (const device of reply.body.devices) {
-    assert.deepEqual(Object.keys(device).sort(), ['adapter_type', 'created_at', 'direction', 'enabled', 'id', 'last_seen_at', 'name']);
+    assert.deepEqual(Object.keys(device).sort(),
+      ['adapter_label', 'adapter_type', 'created_at', 'direction', 'enabled', 'id', 'last_seen_at', 'name']);
   }
+  assert.deepEqual(reply.body.devices.map((d) => d.enabled), [true, true, false, true]);
+  assert.equal(reply.body.devices[1].adapter_label, 'Generic HTTP (JSON)');
   assert.equal((await getJson(`${s.base}/api/devices`)).status, 401);
 });
 
@@ -108,7 +111,10 @@ test('a heartbeat broadcasts device:status', async (t) => {
   await postJson(`${s.base}/ingest/http/${s.tokens.camera}`, { heartbeat: true });
   const status = s.messages.find((m) => m.type === 'device:status');
   assert.equal(status.data.id, DEVICES.camera);
+  assert.equal(status.data.name, 'Main gate camera');
+  assert.equal(status.data.enabled, true);
   assert.ok(status.data.last_seen_at > 0);
+  assert.equal('token_hint' in status.data, false);
 });
 
 test('snapshots need a login, are served with a fixed type, and only for pipeline file names', async (t) => {

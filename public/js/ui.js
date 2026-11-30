@@ -80,6 +80,20 @@ export function toDateInput(epochSeconds) {
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
+/** A device counts as online for this long after its last read or heartbeat. */
+export const ONLINE_WITHIN_SECONDS = 120;
+
+/**
+ * A device's status dot: { status: 'disabled' | 'online' | 'idle', text }.
+ * nowSeconds is the server's clock, so a browser with a wrong clock still shows it right.
+ */
+export function deviceStatus(device, nowSeconds) {
+  if (!device.enabled) return { status: 'disabled', text: 'disabled' };
+  if (device.last_seen_at === null) return { status: 'idle', text: 'not seen yet' };
+  if (nowSeconds - device.last_seen_at <= ONLINE_WITHIN_SECONDS) return { status: 'online', text: 'online' };
+  return { status: 'idle', text: `last seen ${formatTime(device.last_seen_at)}` };
+}
+
 /**
  * Wrap fn so it runs only once calls stop for `ms` milliseconds (for search-as-you-type).
  * The timer lives in the closure, so each debounced function has its own.

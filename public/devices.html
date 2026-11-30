@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Devices - Gate Console</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/pages/devices.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/">Gate Console</a>
+    <nav aria-label="Main">
+      <ul>
+        <li><a href="/">Live Gate</a></li>
+        <li><a href="/vehicles.html">Vehicles</a></li>
+        <li><a href="/devices.html">Devices</a></li>
+      </ul>
+    </nav>
+    <div class="user-box">
+      <span data-user></span>
+      <button type="button" data-logout>Log out</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel" aria-labelledby="devices-title">
+      <div class="panel-head">
+        <h1 id="devices-title">Devices</h1>
+        <button type="button" class="primary" id="add-device" hidden>Add device</button>
+      </div>
+      <p class="muted small">
+        Each device is one gate lane and the input that feeds it: the Gate simulator or a camera.
+        To plug in a camera, add it here and enter the URL it is given into the camera's HTTP notification settings.
+      </p>
+      <p class="muted small" id="read-only" hidden>Read only. Ask an admin to add or change a device.</p>
+
+      <div class="table-wrap">
+        <table class="devices-table">
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col" class="col-type">Input type</th>
+              <th scope="col">Direction</th>
+              <th scope="col">Last seen</th>
+              <th scope="col">Enabled</th>
+              <th scope="col" class="col-token" hidden>Token</th>
+              <th scope="col" class="col-actions" hidden><span class="visually-hidden">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody id="devices-body"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="devices-empty" hidden>No devices yet.</p>
+    </section>
+  </main>
+
+  <!-- Add or edit a device. -->
+  <dialog id="device-dialog" class="device-dialog" aria-labelledby="device-dialog-title">
+    <h2 id="device-dialog-title">Add device</h2>
+    <form id="device-form" class="device-form" novalidate autocomplete="off">
+      <div class="field">
+        <label for="d-name">Name</label>
+        <input id="d-name" name="name" required maxlength="60" placeholder="Back gate camera"
+               aria-describedby="d-name-hint d-name-error" autofocus>
+        <span class="hint" id="d-name-hint">Shown to guards on the Live Gate page.</span>
+        <span class="field-error" id="d-name-error"></span>
+      </div>
+      <div class="field">
+        <label for="d-type">Input type</label>
+        <select id="d-type" name="adapter_type" required aria-describedby="d-type-hint d-type-error"></select>
+        <span class="hint" id="d-type-hint">Camera types get a URL and a token. Fixed once the device exists.</span>
+        <span class="field-error" id="d-type-error"></span>
+      </div>
+      <div class="field">
+        <label for="d-direction">Direction</label>
+        <select id="d-direction" name="direction" aria-describedby="d-direction-error">
+          <option value="IN">IN (entry)</option>
+          <option value="OUT">OUT (exit)</option>
+        </select>
+        <span class="field-error" id="d-direction-error"></span>
+      </div>
+      <p class="form-error" id="device-form-error" role="alert" hidden></p>
+      <div class="actions">
+        <button type="button" id="device-cancel">Cancel</button>
+        <button type="submit" class="primary" id="device-save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- What to enter into the camera: after create, after rotate, and "Setup" later. -->
+  <dialog id="setup-dialog" class="setup-dialog" aria-labelledby="setup-dialog-title">
+    <h2 id="setup-dialog-title">Setup</h2>
+    <p class="once-warning" id="setup-once" hidden>
+      Copy the token now. It is shown only this once: the server keeps a fingerprint of it, not the token itself.
+    </p>
+    <p class="muted small" id="setup-no-token" hidden>
+      The token cannot be shown again. Use Rotate token to get a new one; the old one then stops working.
+    </p>
+
+    <div class="copy-row" id="setup-url-row">
+      <label for="setup-url">Camera URL</label>
+      <div class="copy-field">
+        <input id="setup-url" class="mono" readonly spellcheck="false">
+        <button type="button" data-copy="setup-url">Copy</button>
+      </div>
+    </div>
+    <div class="copy-row" id="setup-token-row">
+      <label for="setup-token">Token (for the X-Device-Key header)</label>
+      <div class="copy-field">
+        <input id="setup-token" class="mono" readonly spellcheck="false">
+        <button type="button" data-copy="setup-token">Copy</button>
+      </div>
+    </div>
+    <p class="hint" id="setup-localhost" hidden>
+      This URL uses the address you opened this page with. A camera on another machine needs this
+      computer's network address (for example 192.168.1.20) instead of localhost.
+    </p>
+
+    <div class="copy-row">
+      <div class="copy-head">
+        <span id="setup-text-label">Setup instructions</span>
+        <button type="button" data-copy="setup-text">Copy</button>
+      </div>
+      <pre id="setup-text" class="setup-text" tabindex="0" aria-labelledby="setup-text-label"></pre>
+    </div>
+    <p class="small" id="setup-copy-status" role="status"></p>
+    <div class="actions">
+      <button type="button" class="primary" id="setup-done">Done</button>
+    </div>
+  </dialog>
+</body>
+</html>
