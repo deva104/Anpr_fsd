@@ -10,7 +10,8 @@ import { mountAdapters } from './adapters/index.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createAuditRouter } from './routes/audit.js';
 import { createDevicesRouter } from './routes/devices.js';
-import { createEventsRouter, createSnapshotsRouter } from './routes/events.js';
+import { createEventsRouter, createSnapshotsRouter, EXPORT_MAX_ROWS } from './routes/events.js';
+import { createStatsRouter } from './routes/stats.js';
 import { createVehiclesRouter } from './routes/vehicles.js';
 
 /**
@@ -25,6 +26,8 @@ import { createVehiclesRouter } from './routes/vehicles.js';
  * @param {number} [deps.ingestMaxBytes]
  * @param {string} [deps.snapshotDir]
  * @param {(message: string) => void} [deps.log]
+ * @param {() => number} [deps.now]                       clock for "today" in stats and export names
+ * @param {number} [deps.exportMaxRows]                   largest CSV export
  */
 export function createApp({
   db,
@@ -37,6 +40,8 @@ export function createApp({
   ingestMaxBytes = config.ingestMaxBytes,
   snapshotDir = config.snapshotDir,
   log = console.warn,
+  now = nowSeconds,
+  exportMaxRows = EXPORT_MAX_ROWS,
 }) {
   const app = express();
   app.disable('x-powered-by');
@@ -63,7 +68,8 @@ export function createApp({
 
   app.use('/api/auth', createAuthRouter({ db, audit, loginLimiter, hub }));
   app.use('/api/audit', createAuditRouter({ audit }));
-  app.use('/api/events', createEventsRouter({ db }));
+  app.use('/api/events', createEventsRouter({ db, audit, now, exportMaxRows }));
+  app.use('/api/stats', createStatsRouter({ db, now }));
   app.use('/api/vehicles', createVehiclesRouter({ db, audit }));
   app.use('/api', createDevicesRouter({ db, gate, audit, broadcast }));
   app.use('/snapshots', createSnapshotsRouter({ snapshotDir }));

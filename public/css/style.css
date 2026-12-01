@@ -377,17 +377,53 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
 .camera-mode { display: flex; flex-direction: column; gap: 6px; }
 .sim-result { margin: 8px 0 0; font-size: 0.9rem; min-height: 1.4em; }
 
+/* Today's stat cards: each one is a link to the History page with the same filter. */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 var(--gap);
+  padding: 0;
+  list-style: none;
+}
+.stat {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 6px 10px;
+  color: var(--text);
+  text-decoration: none;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.stat:hover { border-color: var(--accent); }
+.stat-value { font-size: 1.5rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.stat-label { font-size: 0.9rem; }
+.stat-note { font-size: 0.8rem; color: var(--muted); }
+.stat[data-tone="allowed"] .stat-value { color: var(--allowed); }
+.stat[data-tone="blocked"] .stat-value { color: var(--blocked); }
+.stat[data-tone="review"] .stat-value { color: var(--review); }
+.stat[data-tone="unknown"] .stat-value { color: var(--unknown); }
+
+/* Hourly chart: CSS sets the size, the script draws at that size. */
+.chart { display: block; width: 100%; height: 180px; }
+.chart-summary { margin: 6px 0 0; }
+
 @media (max-width: 1000px) {
   .live-grid { grid-template-columns: minmax(0, 1fr); }
-  /* One column: the panel order becomes latest, simulator, review queue, feed. */
+  /* One column: the panel order becomes latest, simulator, review queue, feed, chart. */
   .live-col { display: contents; }
   #latest { order: 1; }
   #simulator { order: 2; }
   #review { order: 3; }
   #feed { order: 4; }
+  #hourly { order: 5; }
+  .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @media (max-width: 640px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sim-form { grid-template-columns: 1fr; }
   .queue li { grid-template-columns: auto minmax(0, 1fr); }
   .queue .actions { grid-column: 1 / -1; justify-content: flex-end; }
@@ -469,4 +505,31 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
 @media (max-width: 640px) {
   /* Name, direction, last seen, enabled and the buttons stay in view; the table scrolls for the rest. */
   .devices-table .col-type, .devices-table .col-token { display: none; }
+}
+
+/* =====================================================================
+   Page: history.html
+   ===================================================================== */
+.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin-bottom: 8px; }
+.filters #f-plate { width: 180px; }
+/* The checkbox and the buttons line up with the bottom of the inputs. */
+.check { display: flex; align-items: center; gap: 6px; padding-bottom: 5px; }
+.filter-buttons { display: flex; gap: 6px; }
+#summary { margin: 0 0 6px; min-height: 1.4em; }
+
+.history-table td { white-space: nowrap; }
+.history-table td.col-reason { white-space: normal; min-width: 160px; }
+
+.pager { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.page-info { padding: 0 4px; font-size: 0.9rem; }
+.page-size { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+
+@media (max-width: 640px) {
+  .filters .field { flex: 1 1 140px; }
+  .filters #f-plate { width: 100%; }
+  /* Time, plate and decision stay in view; guard and confidence are a short scroll away. */
+  .history-table .col-reason, .history-table .col-owner, .history-table .col-device, .history-table .col-image { display: none; }
+  .history-table .plate-text { letter-spacing: 0; padding: 0 4px; }
+  .history-table td.col-time { white-space: normal; } /* "30 Nov 2026," over "13:21:09" */
+  .page-size { margin-left: 0; }
 }

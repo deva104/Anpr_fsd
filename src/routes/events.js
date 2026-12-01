@@ -1,17 +1,24 @@
 // GET /api/events?plate=&decision=&device=&from=&to=&pending=&page=&size=   (logged in)
+// GET /api/events/export.csv?  the same filters, every matching row         (admin)
 // GET /api/events/:id                                                       (logged in)
 // GET /snapshots/:file                                                      (logged in)
 import express from 'express';
-import { requireLogin } from '../auth.js';
+import { requireLogin, requireRole } from '../auth.js';
+import { AUDIT } from '../audit.js';
+import { csvRow, UTF8_BOM } from '../csv.js';
+import { nowSeconds } from '../db.js';
 import { EVENT_VIEW_SELECT } from '../pipeline/event-view.js';
 import { normalizePlate } from '../pipeline/normalize.js';
-import { DAY_SECONDS, istDayStart, queryInt } from './query.js';
+import { DAY_SECONDS, istDateTime, istDay, istDayStart, queryInt } from './query.js';
 
 const DECISIONS = new Set(['allowed', 'blocked', 'expired', 'review', 'unknown']);
 // What the review queue shows: anything the gate did not settle on its own, not yet resolved.
 const NEEDS_GUARD = ['review', 'unknown', 'expired'];
 const DEFAULT_SIZE = 25;
 const MAX_SIZE = 200;
+const FILTER_KEYS = ['plate', 'decision', 'device', 'from', 'to', 'pending'];
+// Far more than a gate sees in a year of one lane, and still a file Excel opens quickly.
+export const EXPORT_MAX_ROWS = 100_000;
 
 /** A day ('YYYY-MM-DD', India time) or epoch seconds. `end` gives the first second after that day. */
 function parseTime(value, { end = false } = {}) {
@@ -68,6 +75,7 @@ export function parseEventFilters(query) {
     conditions.push('e.received_at < ?');
     params.push(to);
   }
+  if (from !== undefined && to !== undefined && from >= to) return { error: 'from must be before to' };
 
   if (query.pending === '1' || query.pending === 'true') {
     conditions.push(`e.decision IN (${NEEDS_GUARD.map(() => '?').join(', ')}) AND e.resolved_action IS NULL`);
@@ -81,10 +89,56 @@ export function parseEventFilters(query) {
   if (page === null || size === null) return { error: `page must be 1 or more and size 1 to ${MAX_SIZE}` };
 
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-  return { where, params, page, size };
+  return { where, params, page, size, from, to };
 }
 
-export function createEventsRouter({ db }) {
+// One spreadsheet column per entry: [heading, value from the export row].
+const EXPORT_COLUMNS = [
+  ['Event ID', (e) => e.id],
+  ['Time (IST)', (e) => istDateTime(e.received_at)],
+  ['Device', (e) => e.device_name],
+  ['Direction', (e) => e.direction],
+  ['Plate', (e) => e.plate],
+  ['Plate as read', (e) => e.plate_raw],
+  ['Confidence', (e) => e.confidence],
+  ['Decision', (e) => e.decision],
+  ['Reason', (e) => e.reason],
+  ['Owner', (e) => e.owner_name],
+  ['Flat', (e) => e.flat],
+  ['Category', (e) => e.vehicle_category],
+  ['Guard action', (e) => e.resolved_action],
+  ['Resolved by', (e) => e.resolved_by_name],
+  ['Resolved at (IST)', (e) => istDateTime(e.resolved_at)],
+  ['Entered by', (e) => e.source_user_name],
+  ['Camera time (IST)', (e) => istDateTime(e.captured_at)],
+];
+
+const EXPORT_SELECT = `
+SELECT e.id, e.received_at, d.name AS device_name, e.direction, e.plate, e.plate_raw, e.confidence,
+       e.decision, e.reason, v.owner_name, v.flat, v.category AS vehicle_category,
+       e.resolved_action, ru.username AS resolved_by_name, e.resolved_at,
+       su.username AS source_user_name, e.captured_at
+FROM events e
+JOIN devices d ON d.id = e.device_id
+LEFT JOIN vehicles v ON v.id = e.vehicle_id
+LEFT JOIN users ru ON ru.id = e.resolved_by
+LEFT JOIN users su ON su.id = e.source_user_id`;
+
+/** "gate-events_2026-11-01_to_2026-11-30.csv", built only from checked values. */
+function exportFileName({ from, to }, time) {
+  const first = from === undefined ? null : istDay(from);
+  const last = istDay(to === undefined ? time : to - 1);
+  return first ? `gate-events_${first}_to_${last}.csv` : `gate-events_to_${last}.csv`;
+}
+
+/**
+ * @param {object} deps
+ * @param {import('node:sqlite').DatabaseSync} deps.db
+ * @param {{ write: Function }} deps.audit        from createAuditLog()
+ * @param {() => number} [deps.now]               epoch seconds
+ * @param {number} [deps.exportMaxRows]           tests pass a small one
+ */
+export function createEventsRouter({ db, audit, now = nowSeconds, exportMaxRows = EXPORT_MAX_ROWS }) {
   const router = express.Router();
 
   router.get('/', requireLogin, (req, res) => {
@@ -95,6 +149,37 @@ export function createEventsRouter({ db }) {
     const items = db.prepare(`${EVENT_VIEW_SELECT} ${where} ORDER BY e.received_at DESC, e.id DESC LIMIT ? OFFSET ?`)
       .all(...params, size, (page - 1) * size);
     res.json({ items, page, size, total });
+  });
+
+  // Before /:id, which would otherwise take "export.csv" as an id.
+  router.get('/export.csv', requireLogin, requireRole('admin'), (req, res) => {
+    // Paging is for the screen; the file holds every matching event.
+    const query = Object.fromEntries(Object.entries(req.query).filter(([key]) => FILTER_KEYS.includes(key)));
+    const filters = parseEventFilters(query);
+    if (filters.error) return res.status(400).json({ error: filters.error });
+    const { where, params } = filters;
+    const rows = db.prepare(`SELECT COUNT(*) AS n FROM events e ${where}`).get(...params).n;
+    if (rows > exportMaxRows) {
+      return res.status(400).json({ error: `${rows} events match; narrow the filters to at most ${exportMaxRows} for one file` });
+    }
+
+    audit.write({ userId: req.user.id, action: AUDIT.EVENTS_EXPORT, entity: 'events', details: { filters: query, rows } });
+    res.set({
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${exportFileName(filters, now())}"`,
+      'Cache-Control': 'no-store', // personal data: do not leave a copy in the browser cache
+    });
+    // Rows are read one at a time (iterate) and sent in chunks, so a big export never holds
+    // every row in memory at once.
+    let chunk = UTF8_BOM + csvRow(EXPORT_COLUMNS.map(([heading]) => heading));
+    for (const event of db.prepare(`${EXPORT_SELECT} ${where} ORDER BY e.received_at DESC, e.id DESC`).iterate(...params)) {
+      chunk += csvRow(EXPORT_COLUMNS.map(([, value]) => value(event)));
+      if (chunk.length > 64 * 1024) {
+        res.write(chunk);
+        chunk = '';
+      }
+    }
+    res.end(chunk);
   });
 
   router.get('/:id', requireLogin, (req, res) => {

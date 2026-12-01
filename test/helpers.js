@@ -25,12 +25,14 @@ export const PASSWORDS = { admin: 'admin-pass', guard: 'guard-pass', 'old-guard'
 
 /**
  * @param {import('node:test').TestContext} t
- * @param {{ rate?: { capacity: number, refillPerSecond: number }, maxBytes?: number, heartbeatMs?: number }} [options]
+ * @param {{ rate?: { capacity: number, refillPerSecond: number }, maxBytes?: number, heartbeatMs?: number,
+ *           exportMaxRows?: number }} [options]
  */
 export async function startTestServer(t, {
   rate = { capacity: 1000, refillPerSecond: 1000 },
   maxBytes = 64 * 1024,
   heartbeatMs = 60_000,
+  exportMaxRows,
 } = {}) {
   const db = openDb(':memory:');
   const tokens = { camera: newDeviceToken(), disabledCamera: newDeviceToken(), exitCamera: newDeviceToken() };
@@ -71,7 +73,7 @@ export async function startTestServer(t, {
   const ingestLimiter = createTokenBucket(rate);
   const loginLimiter = createAttemptLimiter({ maxAttempts: 5, windowMs: 10 * 60 * 1000, now: () => clock * 1000 });
   const app = createApp({
-    db, ingest, gate, ingestLimiter, broadcast, hub, loginLimiter, ingestMaxBytes: maxBytes, snapshotDir, log,
+    db, ingest, gate, ingestLimiter, broadcast, hub, loginLimiter, ingestMaxBytes: maxBytes, snapshotDir, log, now, exportMaxRows,
   });
 
   const server = app.listen(0, '127.0.0.1');

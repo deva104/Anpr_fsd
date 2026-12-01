@@ -16,6 +16,7 @@
         <li><a href="/">Live Gate</a></li>
         <li><a href="/vehicles.html">Vehicles</a></li>
         <li><a href="/devices.html">Devices</a></li>
+        <li><a href="/history.html">History</a></li>
       </ul>
     </nav>
     <div class="user-box">
@@ -30,6 +31,11 @@
     <section class="gate-bar" aria-label="Gate lanes">
       <ul class="lanes" id="lanes"></ul>
       <p class="conn" id="conn" role="status" data-state="connecting">Connecting...</p>
+    </section>
+
+    <section aria-labelledby="stats-title">
+      <h2 id="stats-title" class="visually-hidden">Today</h2>
+      <ul class="stats" id="stats"></ul>
     </section>
 
     <div class="live-grid">
@@ -47,7 +53,8 @@
         <section id="feed" class="panel" aria-labelledby="feed-title">
           <div class="panel-head">
             <h2 id="feed-title">Live feed</h2>
-            <span class="muted small">Last 25 events, newest first. Select a row to show it above.</span>
+            <span class="muted small">Last 25 events, newest first. Select a row to show it above.
+              <a href="/history.html">Full history</a></span>
           </div>
           <div class="table-wrap">
             <table class="feed-table">
@@ -124,6 +131,15 @@
             </div>
           </form>
           <p id="sim-result" class="sim-result" role="status"></p>
+        </section>
+
+        <section id="hourly" class="panel" aria-labelledby="chart-title">
+          <div class="panel-head">
+            <h2 id="chart-title">Vehicles per hour today</h2>
+            <span class="muted small">India time</span>
+          </div>
+          <canvas id="hourly-chart" class="chart" role="img" aria-label="Vehicles per hour today"></canvas>
+          <p class="muted small chart-summary" id="chart-summary"></p>
         </section>
       </div>
     </div>

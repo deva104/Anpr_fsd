@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>History - Gate Console</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/pages/history.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/">Gate Console</a>
+    <nav aria-label="Main">
+      <ul>
+        <li><a href="/">Live Gate</a></li>
+        <li><a href="/vehicles.html">Vehicles</a></li>
+        <li><a href="/devices.html">Devices</a></li>
+        <li><a href="/history.html">History</a></li>
+      </ul>
+    </nav>
+    <div class="user-box">
+      <span data-user></span>
+      <button type="button" data-logout>Log out</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel" aria-labelledby="history-title">
+      <div class="panel-head">
+        <h1 id="history-title">History</h1>
+        <button type="button" id="export" hidden>Export CSV</button>
+      </div>
+
+      <!-- The field names are the API's query parameters, and the page keeps them in its own
+           address too, so a filtered view can be bookmarked or shared. -->
+      <form id="filters" class="filters" role="search" aria-label="Filter events" novalidate autocomplete="off">
+        <div class="field">
+          <label for="f-plate">Plate</label>
+          <input id="f-plate" name="plate" maxlength="20" spellcheck="false" placeholder="KA05 or part of a plate">
+        </div>
+        <div class="field">
+          <label for="f-decision">Decision</label>
+          <select id="f-decision" name="decision">
+            <option value="">Any</option>
+            <option value="allowed">Allowed</option>
+            <option value="blocked">Blocked</option>
+            <option value="expired">Expired</option>
+            <option value="review">Review</option>
+            <option value="unknown">Unknown</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="f-device">Device</label>
+          <select id="f-device" name="device">
+            <option value="">Any</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="f-from">From</label>
+          <input id="f-from" name="from" type="date">
+        </div>
+        <div class="field">
+          <label for="f-to">To (whole day)</label>
+          <input id="f-to" name="to" type="date" aria-describedby="f-to-error">
+          <span class="field-error" id="f-to-error"></span>
+        </div>
+        <label class="check"><input type="checkbox" name="pending" value="1"> Only awaiting review</label>
+        <div class="filter-buttons">
+          <button type="submit" class="primary">Apply</button>
+          <button type="button" id="clear">Clear</button>
+        </div>
+      </form>
+
+      <p class="small" id="summary" role="status"></p>
+
+      <div class="table-wrap">
+        <table class="history-table">
+          <thead>
+            <tr>
+              <th scope="col" class="col-time">Time</th>
+              <th scope="col">Plate</th>
+              <th scope="col">Decision</th>
+              <th scope="col" class="col-reason">Reason</th>
+              <th scope="col" class="col-owner">Owner</th>
+              <th scope="col" class="col-device">Device</th>
+              <th scope="col" class="num">Conf.</th>
+              <th scope="col">Guard</th>
+              <th scope="col" class="col-image">Image</th>
+            </tr>
+          </thead>
+          <tbody id="history-body"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="history-empty" hidden>No events match these filters.</p>
+
+      <nav class="pager" id="pager" aria-label="Pages">
+        <button type="button" data-page="first">First</button>
+        <button type="button" data-page="prev">Previous</button>
+        <span id="page-info" class="page-info"></span>
+        <button type="button" data-page="next">Next</button>
+        <button type="button" data-page="last">Last</button>
+        <span class="page-size">
+          <label for="page-size">Per page</label>
+          <select id="page-size">
+            <option value="25">25</option>
+            <option value="50">50</option>
+            <option value="100">100</option>
+          </select>
+        </span>
+      </nav>
+    </section>
+  </main>
+</body>
+</html>

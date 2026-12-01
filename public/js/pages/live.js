@@ -7,6 +7,7 @@ import { initNav } from '../nav.js';
 import { createAlarm } from '../alarm.js';
 import { DECISION_LABEL, badge, confirmDialog, deviceStatus, el, formatTime, plateBox, toast } from '../ui.js';
 import { initSimulator } from './live-simulator.js';
+import { initTodayStats } from './live-stats.js';
 
 const FEED_SIZE = 25;
 const QUEUE_SIZE = 50;
@@ -308,9 +309,13 @@ function listen(live) {
   });
 
   // Every (re)connect: load again, since nothing sent while disconnected is replayed.
-  live.on('open', () => {
+  live.on('open', ({ reconnected }) => {
     loadAll().catch((err) => toast(`Could not reload the gate data: ${err.message}`, { kind: 'error' }));
+    if (reconnected) todayStats.refresh(); // the first time, start() has just loaded them
   });
+
+  // Any change to an event can change today's numbers; refetched once per burst of reads.
+  for (const type of ['event:new', 'event:updated', 'event:resolved']) live.on(type, () => todayStats.refreshSoon());
 
   live.on('event:new', (event) => {
     applyEvent(event, { isNew: true });
@@ -351,13 +356,16 @@ function listen(live) {
 }
 
 let simulator = null;
+let todayStats = null;
 
 async function start() {
   await initNav();
   simulator = initSimulator({ root: $('#simulator'), onResult: onSimulatorResult });
+  todayStats = initTodayStats({ cards: $('#stats'), canvas: $('#hourly-chart'), summary: $('#chart-summary') });
   renderMute();
   renderAll();
   loadAll().catch((err) => toast(`Could not load the gate data: ${err.message}`, { kind: 'error' }));
+  todayStats.refresh();
   listen(connectLive());
   // "Gate open · N s" counts up, and devices fade to idle when they go quiet.
   setInterval(renderLanes, 1000);

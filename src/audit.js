@@ -1,5 +1,5 @@
 // Audit log: who did what, and when. Written by the routes that change things
-// (login/logout, vehicle and device changes; event resolution in a later phase).
+// (login/logout, vehicle and device changes, CSV exports; event resolution in a later phase).
 import { nowSeconds } from './db.js';
 
 /** Action names, so every writer uses the same spelling. */
@@ -14,6 +14,7 @@ export const AUDIT = Object.freeze({
   DEVICE_UPDATE: 'device.update',
   DEVICE_ROTATE: 'device.rotate_token',
   EVENT_RESOLVE: 'event.resolve',
+  EVENTS_EXPORT: 'events.export',
 });
 
 const DETAILS_MAX_LENGTH = 2000;
