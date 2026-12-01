@@ -68,7 +68,7 @@ export function createApp({
 
   app.use('/api/auth', createAuthRouter({ db, audit, loginLimiter, hub }));
   app.use('/api/audit', createAuditRouter({ audit }));
-  app.use('/api/events', createEventsRouter({ db, audit, now, exportMaxRows }));
+  app.use('/api/events', createEventsRouter({ db, audit, gate, broadcast, now, exportMaxRows }));
   app.use('/api/stats', createStatsRouter({ db, now }));
   app.use('/api/vehicles', createVehiclesRouter({ db, audit }));
   app.use('/api', createDevicesRouter({ db, gate, audit, broadcast }));

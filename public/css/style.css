@@ -533,3 +533,14 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
   .history-table td.col-time { white-space: normal; } /* "30 Nov 2026," over "13:21:09" */
   .page-size { margin-left: 0; }
 }
+
+/* =====================================================================
+   Page: audit.html
+   ===================================================================== */
+.audit-table td { white-space: nowrap; }
+.audit-table td.col-details { white-space: normal; overflow-wrap: anywhere; min-width: 240px; }
+
+@media (max-width: 640px) {
+  .audit-table td.col-time { white-space: normal; }
+  .audit-table td.col-details { min-width: 180px; }
+}

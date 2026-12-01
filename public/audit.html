@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Audit log - Gate Console</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/pages/audit.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/">Gate Console</a>
+    <nav aria-label="Main">
+      <ul>
+        <li><a href="/">Live Gate</a></li>
+        <li><a href="/vehicles.html">Vehicles</a></li>
+        <li><a href="/devices.html">Devices</a></li>
+        <li><a href="/history.html">History</a></li>
+        <li><a href="/audit.html" data-admin-only>Audit log</a></li>
+      </ul>
+    </nav>
+    <div class="user-box">
+      <span data-user></span>
+      <button type="button" data-logout>Log out</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel" aria-labelledby="audit-title">
+      <div class="panel-head">
+        <h1 id="audit-title">Audit log</h1>
+        <span class="muted small">Who changed what, newest first. Entries cannot be edited or deleted.</span>
+      </div>
+      <p class="small" id="summary" role="status"></p>
+
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th scope="col" class="col-time">Time</th>
+              <th scope="col">User</th>
+              <th scope="col">Action</th>
+              <th scope="col">Details</th>
+            </tr>
+          </thead>
+          <tbody id="audit-body"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="audit-empty" hidden>Nothing recorded yet.</p>
+
+      <nav class="pager" id="pager" aria-label="Pages" hidden>
+        <button type="button" data-page="first">First</button>
+        <button type="button" data-page="prev">Previous</button>
+        <span id="page-info" class="page-info"></span>
+        <button type="button" data-page="next">Next</button>
+        <button type="button" data-page="last">Last</button>
+      </nav>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,13 +1,14 @@
 // GET /api/events?plate=&decision=&device=&from=&to=&pending=&page=&size=   (logged in)
 // GET /api/events/export.csv?  the same filters, every matching row         (admin)
 // GET /api/events/:id                                                       (logged in)
+// PATCH /api/events/:id/resolve {action: 'approve'|'deny'}                  (logged in)
 // GET /snapshots/:file                                                      (logged in)
 import express from 'express';
 import { requireLogin, requireRole } from '../auth.js';
 import { AUDIT } from '../audit.js';
 import { csvRow, UTF8_BOM } from '../csv.js';
 import { nowSeconds } from '../db.js';
-import { EVENT_VIEW_SELECT } from '../pipeline/event-view.js';
+import { EVENT_VIEW_SELECT, getEventView } from '../pipeline/event-view.js';
 import { normalizePlate } from '../pipeline/normalize.js';
 import { DAY_SECONDS, istDateTime, istDay, istDayStart, queryInt } from './query.js';
 
@@ -137,9 +138,19 @@ function exportFileName({ from, to }, time) {
  * @param {{ write: Function }} deps.audit        from createAuditLog()
  * @param {() => number} [deps.now]               epoch seconds
  * @param {number} [deps.exportMaxRows]           tests pass a small one
+ * @param {{ command: Function }} [deps.gate]      from createGate(), for guard decisions
+ * @param {(type: string, data: object) => void} [deps.broadcast]  live updates to browsers
  */
-export function createEventsRouter({ db, audit, now = nowSeconds, exportMaxRows = EXPORT_MAX_ROWS }) {
+export function createEventsRouter({
+  db, audit, gate, broadcast = () => {}, now = nowSeconds, exportMaxRows = EXPORT_MAX_ROWS,
+}) {
   const router = express.Router();
+  // Only an unresolved event that is waiting for a guard can be resolved. Putting both
+  // conditions in the UPDATE makes it atomic: if two guards press at once, one changes the
+  // row and the other changes nothing and gets 409.
+  const resolveEvent = db.prepare(`
+    UPDATE events SET resolved_action = ?, resolved_by = ?, resolved_at = ?
+    WHERE id = ? AND resolved_action IS NULL AND decision IN (${NEEDS_GUARD.map(() => '?').join(', ')})`);
 
   router.get('/', requireLogin, (req, res) => {
     const filters = parseEventFilters(req.query);
@@ -180,6 +191,33 @@ export function createEventsRouter({ db, audit, now = nowSeconds, exportMaxRows 
       }
     }
     res.end(chunk);
+  });
+
+  // A guard's decision on a review, unknown or expired event: approve opens the barrier,
+  // deny keeps it down. Both are recorded, broadcast to every browser and audited.
+  router.patch('/:id/resolve', requireLogin, express.json({ limit: '1kb' }), (req, res) => {
+    const id = queryInt(req.params.id, null, 1, Number.MAX_SAFE_INTEGER);
+    const event = id === null ? null : getEventView(db, id);
+    if (!event) return res.status(404).json({ error: 'event not found' });
+    const action = req.body?.action;
+    if (action !== 'approve' && action !== 'deny') return res.status(400).json({ error: 'action must be approve or deny' });
+    if (!NEEDS_GUARD.includes(event.decision)) {
+      return res.status(409).json({ error: `a ${event.decision} event was settled by the gate and cannot be resolved` });
+    }
+
+    const resolvedAt = now();
+    if (resolveEvent.run(action, req.user.id, resolvedAt, id, ...NEEDS_GUARD).changes === 0) {
+      const by = getEventView(db, id);
+      return res.status(409).json({ error: `already ${by.resolved_action === 'approve' ? 'approved' : 'denied'} by ${by.resolved_by_name ?? 'another user'}`, event: by });
+    }
+    gate?.command({ eventId: id, deviceId: event.device_id, action: action === 'approve' ? 'open' : 'deny', trigger: 'guard', userId: req.user.id });
+    audit.write({
+      userId: req.user.id, action: AUDIT.EVENT_RESOLVE, entity: 'event', entityId: id,
+      details: { plate: event.plate, decision: event.decision, action },
+    });
+    const resolved = getEventView(db, id);
+    broadcast('event:resolved', resolved);
+    res.json({ event: resolved });
   });
 
   router.get('/:id', requireLogin, (req, res) => {
