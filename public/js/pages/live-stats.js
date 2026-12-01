@@ -24,6 +24,16 @@ const CARDS = [
   { label: 'Unknown', tone: 'unknown', value: (s) => s.counts.unknown, href: (s) => historyLink({ from: s.day, to: s.day, decision: 'unknown' }) },
   { label: 'Blocked', tone: 'blocked', value: (s) => s.counts.blocked, href: (s) => historyLink({ from: s.day, to: s.day, decision: 'blocked' }) },
   {
+    label: 'Inside now',
+    value: (s) => s.inside.total,
+    note: (s) => {
+      const { visitors, visitorSlots } = s.inside;
+      const slots = visitorSlots ? `, ${visitors} / ${visitorSlots} visitor slots` : '';
+      return `${visitors} visitor${visitors === 1 ? '' : 's'}${slots}`;
+    },
+    href: () => '#inside',
+  },
+  {
     label: 'Awaiting review',
     tone: 'review',
     value: (s) => s.pending,

@@ -1,6 +1,6 @@
 // Audit log: who did what, and when. Written by the routes that change things
 // (login/logout, vehicle and device changes, CSV exports, guard decisions and notes on
-// events, manual gate opens).
+// events, manual gate opens, acknowledged alerts).
 import { nowSeconds } from './db.js';
 
 /** Action names, so every writer uses the same spelling. */
@@ -18,6 +18,7 @@ export const AUDIT = Object.freeze({
   EVENTS_EXPORT: 'events.export',
   EVENT_NOTE: 'event.note',
   GATE_MANUAL_OPEN: 'gate.manual_open',
+  ALERT_ACK: 'alert.ack',
 });
 
 const DETAILS_MAX_LENGTH = 2000;

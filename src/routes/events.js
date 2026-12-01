@@ -10,6 +10,7 @@ import { AUDIT } from '../audit.js';
 import { csvRow, UTF8_BOM } from '../csv.js';
 import { nowSeconds, transaction } from '../db.js';
 import { attachNotes, EVENT_VIEW_SELECT, getEventView } from '../pipeline/event-view.js';
+import { createPresence } from '../pipeline/presence.js';
 import { normalizePlate } from '../pipeline/normalize.js';
 import { badRequest, FieldError, text } from './fields.js';
 import { DAY_SECONDS, istDateTime, istDay, istDayStart, queryInt } from './query.js';
@@ -148,9 +149,11 @@ function exportFileName({ from, to }, time) {
  * @param {number} [deps.exportMaxRows]           tests pass a small one
  * @param {{ command: Function }} [deps.gate]      from createGate(), for guard decisions
  * @param {(type: string, data: object) => void} [deps.broadcast]  live updates to browsers
+ * @param {ReturnType<typeof createPresence>} [deps.presence]   who is inside (an approve moves a car)
  */
 export function createEventsRouter({
   db, audit, gate, broadcast = () => {}, now = nowSeconds, exportMaxRows = EXPORT_MAX_ROWS,
+  presence = createPresence({ db }),
 }) {
   const router = express.Router();
   // Only an unresolved event that is waiting for a guard can be resolved. Putting both
@@ -219,11 +222,20 @@ export function createEventsRouter({
     // The decision and its audit row are stored together or not at all: an approval with no
     // audit entry (or the other way round) can never exist.
     const resolved = transaction(db, () => {
-      if (resolveEvent.run(action, req.user.id, now(), id, ...NEEDS_GUARD).changes === 0) return false;
+      const at = now();
+      if (resolveEvent.run(action, req.user.id, at, id, ...NEEDS_GUARD).changes === 0) return false;
       audit.write({
         userId: req.user.id, action: AUDIT.EVENT_RESOLVE, entity: 'event', entityId: id,
         details: { plate: event.plate, decision: event.decision, action },
       });
+      // Approving opens the gate, so the car is now inside (IN) or gone (OUT). For a
+      // "possible misread", approving says "this is that registered car": use its plate.
+      if (action === 'approve') {
+        presence.record({
+          eventId: id, plate: event.vehicle_plate ?? event.plate, vehicleId: event.vehicle_id,
+          direction: event.direction, at, deviceId: event.device_id,
+        });
+      }
       return true;
     });
     if (!resolved) {

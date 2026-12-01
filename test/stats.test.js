@@ -33,7 +33,7 @@ test('counts today\'s events by decision and direction, hour by hour in India ti
   await read(DAY_START, camera, 'KA05MG1909');                       // 00:00:00, allowed
   await read(DAY_START + 9 * HOUR + 10, camera, 'MH12AB1234');       // 09:00, blocked
   await read(DAY_START + 9 * HOUR + 3599, camera, 'KA05MG1909');     // 09:59:59, allowed
-  await read(DAY_START + 13 * HOUR, exitCamera, 'GJ01ZZ0002');       // 13:00, unknown, exit
+  await read(DAY_START + 13 * HOUR, exitCamera, 'GJ01ZZ0002');       // 13:00, exit with no entry: review
   await read(DAY_START + 23 * HOUR + 3599, camera, 'KA05MG19G9', 70); // 23:59:59, review
   await read(DAY_START + DAY_SECONDS, camera, 'GJ01ZZ0003');         // tomorrow 00:00: not today
 
@@ -41,7 +41,7 @@ test('counts today\'s events by decision and direction, hour by hour in India ti
   const today = await stats();
   assert.deepEqual([today.day, today.from, today.to, today.now], [DAY, DAY_START, DAY_START + DAY_SECONDS, START]);
   assert.deepEqual(today.counts, {
-    total: 5, entries: 4, exits: 1, allowed: 2, blocked: 1, expired: 0, review: 1, unknown: 1,
+    total: 5, entries: 4, exits: 1, allowed: 2, blocked: 1, expired: 0, review: 2, unknown: 0,
   });
   const hourly = new Array(24).fill(0);
   hourly[0] = 1;

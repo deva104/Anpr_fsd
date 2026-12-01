@@ -3,7 +3,7 @@
 // polite live region, so a screen reader reads them once they arrive.
 import { api } from '../api.js';
 import { normalizePlate } from '../plates.js';
-import { badge, el, formatDate, formatPlate, plateBox, setBusy, showErrors, timeEl } from '../ui.js';
+import { badge, el, formatDate, formatPlate, plateLink, setBusy, showErrors, timeEl } from '../ui.js';
 
 const CATEGORY = { resident: 'Resident', staff: 'Staff', visitor: 'Visitor', delivery: 'Delivery' };
 
@@ -28,7 +28,7 @@ function vehicleCard(vehicle) {
       : [timeEl(vehicle.last_seen_at), ` · ${vehicle.last_seen_device} (${vehicle.last_seen_direction})`]],
   ];
   return el('li', { className: 'lookup-card' },
-    plateBox(vehicle.plate),
+    plateLink(vehicle.plate),
     el('dl', { className: 'details' }, rows.flatMap(([term, value]) => [el('dt', {}, term), el('dd', {}, value)])));
 }
 

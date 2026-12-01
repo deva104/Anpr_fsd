@@ -5,6 +5,9 @@ import { closeDb, getDb } from './db.js';
 import { createApp } from './app.js';
 import { createGate } from './pipeline/gate.js';
 import { createIngest } from './pipeline/ingest.js';
+import { createOverstayWatch } from './pipeline/overstay.js';
+import { createPresence } from './pipeline/presence.js';
+import { createAlerts } from './alerts.js';
 import { createTokenBucket } from './ratelimit.js';
 import { createHub } from './ws.js';
 
@@ -14,13 +17,18 @@ mkdirSync(config.snapshotDir, { recursive: true });
 // The hub exists before the HTTP server, because the gate and pipeline need broadcast().
 const hub = createHub({ db });
 const gate = createGate({ db, broadcast: hub.broadcast });
-const ingest = createIngest({ db, gate, broadcast: hub.broadcast });
+const presence = createPresence({ db });
+const alerts = createAlerts({ db, broadcast: hub.broadcast });
+const ingest = createIngest({ db, gate, broadcast: hub.broadcast, presence, alerts });
+// Every 60 s: who has been inside too long (visitor and delivery limits, ended passes).
+const overstay = createOverstayWatch({ db, alerts });
+overstay.start();
 const ingestLimiter = createTokenBucket({
   capacity: config.ingestRatePerSecond,
   refillPerSecond: config.ingestRatePerSecond,
 });
 
-const app = createApp({ db, ingest, gate, ingestLimiter, broadcast: hub.broadcast, hub });
+const app = createApp({ db, ingest, gate, ingestLimiter, broadcast: hub.broadcast, hub, presence, alerts });
 
 const server = app.listen(config.port, () => {
   console.log(`Gate Console listening on http://localhost:${config.port}`);
@@ -38,6 +46,7 @@ server.on('error', (err) => {
 // Close the database cleanly so the WAL file is checkpointed on Ctrl+C.
 function shutdown() {
   gate.stop();
+  overstay.stop();
   hub.close();
   server.close(() => {
     closeDb();

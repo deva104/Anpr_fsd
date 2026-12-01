@@ -4,7 +4,7 @@
 // bookmarked or shared. Admins can download the same filtered list as a CSV file for Excel.
 import { api, goToLogin } from '../api.js';
 import { initNav } from '../nav.js';
-import { badge, debounce, el, formatTime, plateBox, setBusy, showErrors, timeEl, toast } from '../ui.js';
+import { badge, debounce, el, formatTime, plateLink, setBusy, showErrors, timeEl, toast } from '../ui.js';
 
 const FILTERS = ['plate', 'decision', 'device', 'from', 'to', 'pending'];
 const PAGE_SIZES = [25, 50, 100];
@@ -170,7 +170,7 @@ function imageCell(event) {
 function eventRow(event) {
   return el('tr', {},
     el('td', { className: 'col-time' }, timeEl(event.received_at)),
-    el('td', {}, plateBox(event.plate)),
+    el('td', {}, plateLink(event.plate)),
     el('td', {}, badge(event.decision)),
     el('td', { className: 'col-reason' }, event.reason ?? ''),
     el('td', { className: 'col-owner' }, ownerCell(event)),

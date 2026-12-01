@@ -12,7 +12,7 @@ async function seedEvents(s) {
     [camera, { plate: 'MH12AB1234', confidence: 97 }],      // 2 blocked
     [camera, { plate: 'GJ01ZZ0001', confidence: 96 }],      // 3 unknown
     [camera, { plate: 'KA05MG19G9', confidence: 70 }],      // 4 review
-    [`${s.base}/ingest/http/${s.tokens.exitCamera}`, { plate: 'GJ01ZZ0002', confidence: 90 }], // 5 unknown, exit
+    [`${s.base}/ingest/http/${s.tokens.exitCamera}`, { plate: 'GJ01ZZ0002', confidence: 90 }], // 5 review: exit without recorded entry
   ];
   for (const [url, body] of reads) {
     s.advance(60);
@@ -42,7 +42,8 @@ test('GET /api/events filters by plate, decision, device, pending and date', asy
 
   assert.deepEqual(await ids('plate=ka 05'), [4, 1]);       // normalised, partial
   assert.deepEqual(await ids('plate=gj01zz'), [5, 3]);
-  assert.deepEqual(await ids('decision=unknown'), [5, 3]);
+  assert.deepEqual(await ids('decision=unknown'), [3]);
+  assert.deepEqual(await ids('decision=review'), [5, 4]);
   assert.deepEqual(await ids('decision=allowed,blocked'), [2, 1]);
   assert.deepEqual(await ids(`device=${DEVICES.exitCamera}`), [5]);
   assert.deepEqual(await ids('pending=1'), [5, 4, 3]);

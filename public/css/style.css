@@ -77,6 +77,9 @@ time, .num, output, .page-info, .count, .stat-value, .waiting { font-variant-num
 .visually-hidden {
   position: absolute;
   width: 1px; height: 1px;
+  /* Without this the 1px box, sitting under a table with no rows, overflows .table-wrap by
+     one pixel and gives it a scrollbar. */
+  margin: -1px;
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
@@ -129,6 +132,21 @@ time, .num, output, .page-info, .count, .stat-value, .waiting { font-variant-num
 .site-header nav a[aria-current="page"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 
 .user-box { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 0.9rem; }
+
+/* Header plate search (every page but login): results open under the header. */
+.global-search { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.global-search input { width: 150px; }
+.global-search > .error-summary, .global-search .field-error { flex-basis: 100%; }
+.global-results { flex-basis: 100%; }
+.global-results:empty { display: none; }
+.global-results h2 { font-size: 0.95rem; margin: 6px 0 2px; }
+.global-results ul { margin: 0 0 6px; padding: 0; list-style: none; }
+.global-results li { padding: 2px 0; }
+.global-results a { display: inline-flex; align-items: center; gap: 6px; min-height: var(--target); }
+
+/* A plate that links to its profile: no underline under the plate box itself. */
+.plate-link { display: inline-block; text-decoration: none; color: inherit; border-radius: 4px; }
+.plate-link:hover .plate { border-color: var(--accent); }
 
 main { padding: var(--gap) 16px 24px; max-width: 1600px; margin: 0 auto; }
 
@@ -503,7 +521,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
 /* Today's stat cards: each one is a link to the History page with the same filter. */
 .stats {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 8px;
   margin: 0 0 var(--gap);
   padding: 0;
@@ -587,17 +605,36 @@ kbd {
 /* Gate log */
 .gate-log-table td { white-space: nowrap; }
 
+/* Alerts strip (Phase 13): each alert says its type in words, not only by colour. */
+.alerts-strip { margin-bottom: var(--gap); }
+.alerts-strip h2 { margin-bottom: 4px; }
+.alerts-list { margin: 0; padding: 0; list-style: none; }
+.alert-item {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+  padding: 6px 8px; margin-bottom: 4px;
+  border: 1px solid var(--expired); border-left-width: 4px; border-radius: var(--radius);
+  background: var(--expired-bg);
+}
+.alert-item[data-type="blocked_exit"] { border-color: var(--blocked); background: var(--blocked-bg); }
+.alert-type { min-width: 9em; }
+.alert-message { flex: 1 1 220px; }
+
+/* Inside now */
+.inside-table td { white-space: nowrap; }
+.overstay { color: var(--blocked); }
+
 @media (max-width: 1000px) {
   .live-grid { grid-template-columns: minmax(0, 1fr); }
-  /* One column: latest, review queue, lookup, simulator, feed, gate log, chart. */
+  /* One column: latest, review queue, inside now, lookup, simulator, feed, gate log, chart. */
   .live-col { display: contents; }
   #latest { order: 1; }
   #review { order: 2; }
-  #lookup { order: 3; }
-  #simulator { order: 4; }
-  #feed { order: 5; }
-  #gate-log { order: 6; }
-  #hourly { order: 7; }
+  #inside { order: 3; }
+  #lookup { order: 4; }
+  #simulator { order: 5; }
+  #feed { order: 6; }
+  #gate-log { order: 7; }
+  #hourly { order: 8; }
   .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
@@ -733,3 +770,24 @@ kbd {
 /* History: notes on an event, opened in place. */
 .history-table td.col-notes { white-space: normal; min-width: 120px; }
 .history-table details ul { margin: 4px 0 0; padding-left: 16px; }
+
+/* =====================================================================
+   Page: vehicle.html (profile)
+   ===================================================================== */
+.breadcrumb ol { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; padding: 0; list-style: none; font-size: 0.9rem; }
+.breadcrumb li + li::before { content: "›"; margin-right: 4px; color: var(--muted); }
+.profile-head, .profile-head + .panel, .panel + .panel { margin-bottom: var(--gap); }
+.profile-head h1 { margin-bottom: 8px; }
+.profile-main { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-start; }
+.figures { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 16px; margin: 6px 0 0; }
+.figures dt { color: var(--muted); font-size: 0.85rem; }
+.figures dd { margin: 0; font-weight: 600; }
+.visits-table td, .timeline-table td { white-space: nowrap; }
+.timeline-table td.col-reason { white-space: normal; min-width: 160px; }
+.cell-notes { margin: 0; padding-left: 16px; white-space: normal; }
+
+@media (max-width: 640px) {
+  .global-search { flex: 1 1 100%; }
+  .global-search input { flex: 1; width: auto; }
+  .timeline-table .col-reason { display: none; }
+}

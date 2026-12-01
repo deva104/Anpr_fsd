@@ -1,7 +1,7 @@
 // Gate log on the Live Gate page: the last 10 things the barriers were told to do, who or
 // what decided, and why (GET /api/gate/log). Refetched after each gate:command message.
 import { api } from '../api.js';
-import { debounce, el, plateBox, replaceKeepingFocus, setBusy, timeEl, toast } from '../ui.js';
+import { debounce, el, plateLink, replaceKeepingFocus, setBusy, timeEl, toast } from '../ui.js';
 
 const LOG_SIZE = 10;
 const COMMAND = { open: 'Opened', deny: 'Kept closed' };
@@ -11,7 +11,7 @@ function row(command) {
   // Automatic and guard commands follow a read (show its plate); a manual open has a reason.
   const what = command.trigger === 'manual'
     ? el('span', {}, command.reason ?? '')
-    : command.plate ? plateBox(command.plate) : '';
+    : command.plate ? plateLink(command.plate) : '';
   return el('tr', { dataset: { id: command.id } },
     el('td', {}, timeEl(command.created_at)),
     el('td', {}, command.device_name),

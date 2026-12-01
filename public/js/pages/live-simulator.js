@@ -126,6 +126,14 @@ export function initSimulator({ root, onResult }) {
     send(vehicle);
   });
 
+  // The direction starts as the chosen device's own (an exit lane sends OUT); it can still be
+  // changed for a one-off read.
+  let directionOf = new Map(); // device id -> 'IN' | 'OUT'
+  function matchDirection() {
+    directionSelect.value = directionOf.get(deviceSelect.value) ?? 'IN';
+  }
+  deviceSelect.addEventListener('change', matchDirection);
+
   // "Send as camera": the token is typed once and kept for this tab (sessionStorage).
   function applyCameraMode() {
     tokenField.hidden = !cameraMode.checked;
@@ -145,9 +153,12 @@ export function initSimulator({ root, onResult }) {
     setDevices(devices) {
       const previous = deviceSelect.value;
       const usable = devices.filter((d) => d.enabled);
+      directionOf = new Map(usable.map((d) => [String(d.id), d.direction]));
       deviceSelect.replaceChildren(...usable.map((d) => el('option', { value: d.id }, `${d.name} (${d.direction})`)));
       const keep = usable.find((d) => String(d.id) === previous) ?? usable.find((d) => d.adapter_type === 'manual') ?? usable[0];
       if (keep) deviceSelect.value = String(keep.id);
+      // A new list (not the same device kept): start from that device's own direction.
+      if (String(keep?.id) !== previous) matchDirection();
     },
   };
 }

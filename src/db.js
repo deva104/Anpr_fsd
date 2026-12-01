@@ -110,10 +110,46 @@ CREATE TABLE event_notes (
 CREATE INDEX idx_event_notes_event ON event_notes (event_id, created_at);
 `;
 
+const MIGRATION_3 = `
+-- Phase 13: who is inside now, each stay from entry to exit, and alerts for the guards.
+CREATE TABLE presence (
+  plate             TEXT    PRIMARY KEY,                    -- normalised
+  vehicle_id        INTEGER REFERENCES vehicles(id) ON DELETE SET NULL,
+  entered_event_id  INTEGER REFERENCES events(id) ON DELETE SET NULL,
+  entered_at        INTEGER NOT NULL,
+  device_id         INTEGER NOT NULL REFERENCES devices(id)
+);
+
+CREATE TABLE visits (
+  id              INTEGER PRIMARY KEY,
+  plate           TEXT    NOT NULL,
+  vehicle_id      INTEGER REFERENCES vehicles(id) ON DELETE SET NULL,
+  entry_event_id  INTEGER REFERENCES events(id) ON DELETE SET NULL,
+  exit_event_id   INTEGER REFERENCES events(id) ON DELETE SET NULL,
+  entered_at      INTEGER,            -- NULL: left with no recorded entry
+  exited_at       INTEGER,            -- NULL: came in again with no recorded exit
+  duration_s      INTEGER             -- NULL when either end is unknown
+);
+CREATE INDEX idx_visits_plate ON visits (plate, exited_at);
+
+CREATE TABLE alerts (
+  id          INTEGER PRIMARY KEY,
+  type        TEXT    NOT NULL CHECK (type IN ('overstay', 'blocked_exit')),
+  plate       TEXT    NOT NULL,
+  event_id    INTEGER REFERENCES events(id) ON DELETE SET NULL,
+  message     TEXT    NOT NULL,
+  created_at  INTEGER NOT NULL,
+  ack_by      INTEGER REFERENCES users(id),
+  ack_at      INTEGER
+);
+CREATE INDEX idx_alerts_open ON alerts (ack_at, created_at);
+`;
+
 /** Every migration, in order. version is the user_version the database has afterwards. */
 export const MIGRATIONS = Object.freeze([
   { version: 1, name: 'schema of phases 1-10', sql: SCHEMA_V1 },
   { version: 2, name: 'gate_commands.reason, event_notes', sql: MIGRATION_2 },
+  { version: 3, name: 'presence, visits, alerts', sql: MIGRATION_3 },
 ]);
 export const SCHEMA_VERSION = MIGRATIONS.at(-1).version;
 

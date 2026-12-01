@@ -1,5 +1,6 @@
-// Live Gate page: gate lanes, latest vehicle (with notes), live feed, review queue, alarm,
-// simulator, vehicle lookup, manual gate open, gate log and keyboard shortcuts.
+// Live Gate page: gate lanes, alerts, latest vehicle (with notes), who is inside now, live
+// feed, review queue, alarm, simulator, vehicle lookup, manual gate open, gate log and
+// keyboard shortcuts.
 // Data is loaded once over HTTP, then kept current by WebSocket messages; after a reconnect
 // everything is loaded again, because messages sent while offline are not replayed.
 import { api } from '../api.js';
@@ -7,7 +8,7 @@ import { connectLive } from '../ws.js';
 import { initNav } from '../nav.js';
 import { createAlarm } from '../alarm.js';
 import {
-  DECISION_LABEL, announce, badge, confirmDialog, debounce, deviceStatus, el, formatPlate, plateBox,
+  DECISION_LABEL, announce, badge, confirmDialog, debounce, deviceStatus, el, formatPlate, plateBox, plateLink,
   replaceKeepingFocus, setBusy, setClockOffset, showErrors, timeEl, toast,
 } from '../ui.js';
 import { initSimulator } from './live-simulator.js';
@@ -18,6 +19,8 @@ import { initManualOpen } from './live-manual-open.js';
 import { initBackgroundAwareness } from './live-background.js';
 import { initGateLog } from './live-gatelog.js';
 import { createVehicleForm } from './vehicle-form.js';
+import { initAlerts } from './live-alerts.js';
+import { initInside } from './live-inside.js';
 
 const FEED_SIZE = 25;
 const QUEUE_SIZE = 50;
@@ -224,6 +227,7 @@ function updateWaiting() {
 function tick() {
   updateLanes();
   updateWaiting();
+  inside?.tick();
 }
 
 function ownerText(event) {
@@ -291,7 +295,7 @@ function renderLatest() {
     : null;
 
   // replaceChildren() would write a null as the text "null", so leave out what is not there.
-  view.latest.replaceChildren(...[banner, el('div', { className: 'latest-main' }, plateBox(event.plate, { large: true }), details), register, media]
+  view.latest.replaceChildren(...[banner, el('div', { className: 'latest-main' }, plateLink(event.plate, { large: true }), details), register, media]
     .filter(Boolean));
   renderNotes(event);
 }
@@ -324,7 +328,7 @@ function renderFeed() {
     const event = state.events.get(id);
     return el('tr', { dataset: { id }, tabindex: 0, 'aria-current': id === state.shownId ? 'true' : null },
       el('td', {}, timeEl(event.received_at)),
-      el('td', {}, plateBox(event.plate)),
+      el('td', {}, plateLink(event.plate)),
       el('td', {}, badge(event.decision)),
       el('td', { className: 'col-reason' }, event.reason ?? ''),
       el('td', { className: 'col-device' }, event.device_name),
@@ -343,7 +347,7 @@ function renderQueue() {
   replaceKeepingFocus(view.queue, state.queue.map((id) => {
     const event = state.events.get(id);
     return el('li', { dataset: { id }, tabindex: 0, 'aria-current': id === state.shownId ? 'true' : null },
-      plateBox(event.plate),
+      plateLink(event.plate),
       el('span', { className: 'reason' }, badge(event.decision), ' ', event.reason ?? '', el('br'),
         el('span', { className: 'small' },
           el('span', { className: 'waiting', dataset: { since: event.received_at } }, 'Waiting'),
@@ -574,10 +578,12 @@ async function onSimulatorResult(reply) {
 
 // One listener per list (event delegation), however many rows they hold.
 view.feed.addEventListener('click', (event) => {
+  if (event.target.closest('a')) return; // a plate link opens the profile instead
   const row = event.target.closest('tr[data-id]');
   if (row) show(Number(row.dataset.id));
 });
 view.queue.addEventListener('click', (event) => {
+  if (event.target.closest('a')) return; // a plate link opens the profile instead
   const item = event.target.closest('li[data-id]');
   if (!item) return;
   const button = event.target.closest('button[data-action]');
@@ -651,11 +657,24 @@ function listen(live) {
     if (reconnected) {
       todayStats.refresh(); // the first time, start() has just loaded them
       gateLog.refresh();
+      inside.refresh();
+      alertsStrip.load().catch(() => {});
     }
   });
 
-  // Any change to an event can change today's numbers; refetched once per burst of reads.
-  for (const type of ['event:new', 'event:updated', 'event:resolved']) live.on(type, () => todayStats.refreshSoon());
+  // Any change to an event can change today's numbers and who is inside; each is refetched
+  // once per burst of reads.
+  for (const type of ['event:new', 'event:updated', 'event:resolved']) {
+    live.on(type, () => {
+      todayStats.refreshSoon();
+      inside.refreshSoon();
+    });
+  }
+  live.on('alert:new', (alert) => {
+    alertsStrip.add(alert);
+    inside.refreshSoon(); // an overstay label may have appeared
+  });
+  live.on('alert:ack', (alert) => alertsStrip.remove(alert));
 
   live.on('event:new', (event) => {
     applyEvent(event, { isNew: true });
@@ -711,6 +730,8 @@ let gateLog = null;
 let lookup = null;
 let manualOpen = null;
 let vehicleForm = null;
+let inside = null;
+let alertsStrip = null;
 // Title count and favicon from the start (before login is checked), so renderQueue can use it.
 const background = initBackgroundAwareness({ alertsButton: $('#desktop-alerts'), onNotificationClick: (id) => show(id) });
 
@@ -720,6 +741,15 @@ async function start() {
   simulator = initSimulator({ root: $('#simulator'), onResult: onSimulatorResult });
   todayStats = initTodayStats({ cards: $('#stats'), canvas: $('#hourly-chart'), summary: $('#chart-summary'), table: $('#hourly-table') });
   gateLog = initGateLog({ body: $('#gate-log-body'), table: $('#gate-log-table'), empty: $('#gate-log-empty') });
+  inside = initInside({
+    table: $('#inside-table'), body: $('#inside-body'), empty: $('#inside-empty'), summary: $('#inside-summary'), now: serverNow,
+  });
+  alertsStrip = initAlerts({
+    list: $('#alerts-list'), empty: $('#alerts-empty'), count: $('#alerts-count'),
+    onNewAlert: (alert) => {
+      if (announcementsOn()) announce(`Alert: ${alert.message}.`);
+    },
+  });
   lookup = initLookup({ form: $('#lookup-form'), results: $('#lookup-results') });
   manualOpen = initManualOpen({ dialog: $('#open-dialog'), getDevices: () => [...state.devices.values()] });
   if (state.isAdmin) {
@@ -751,6 +781,8 @@ async function start() {
   loadAll().catch((err) => toast(`Could not load the gate data: ${err.message}`, { kind: 'error' }));
   todayStats.refresh();
   gateLog.refresh();
+  inside.refresh();
+  alertsStrip.load().catch((err) => toast(`Could not load the alerts: ${err.message}`, { kind: 'error' }));
   listen(connectLive());
   // "Gate open · N s" and "Waiting 0:45" count up; devices fade to idle when they go quiet.
   setInterval(tick, 1000);

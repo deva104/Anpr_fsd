@@ -212,3 +212,16 @@ test('the shortcuts help lists every key and has a switch to turn them off', () 
   assert.match(code, /dialog\[open\]/, 'shortcuts are ignored while a dialog is open');
   assert.match(code, /localStorage/, 'the on/off choice is saved');
 });
+
+/* ---------- Plates link to their profile (Phase 13) ---------- */
+
+test('every plate in the feed, queue, History, Vehicles and Inside now links to its profile', () => {
+  for (const file of ['live.js', 'history.js', 'vehicles.js', 'live-inside.js']) {
+    const code = read(join(PUBLIC, 'js', 'pages', file));
+    assert.match(code, /plateLink\(/, `${file} should use plateLink()`);
+  }
+  // The header search on every page with a nav (login has neither).
+  for (const file of pages.filter((f) => !f.endsWith('login.html'))) {
+    assert.match(read(file), /<form class="global-search" role="search"/, `${name(file)} needs the header plate search`);
+  }
+});

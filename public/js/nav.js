@@ -1,8 +1,11 @@
 // The page shell: who is logged in, the current page marked (aria-current="page"),
-// admin-only links hidden for guards, the logout button, and the sticky header's height.
+// admin-only links hidden for guards, the logout button, the sticky header's height, and the
+// header's plate search (every page except login).
 // The shell's markup (skip link, header, nav, main, footer) is written in each HTML page,
 // so it works before any script runs; frontend-rules.test.js checks every page has it.
 import { api } from './api.js';
+import { normalizePlate } from './plates.js';
+import { el, formatTime, plateBox, profileUrl, showErrors } from './ui.js';
 
 const samePage = (a, b) => a.replace(/\/index\.html$/, '/') === b.replace(/\/index\.html$/, '/');
 
@@ -19,6 +22,57 @@ function trackHeaderHeight(header) {
   new ResizeObserver(update).observe(header);
   window.addEventListener('resize', update);
   update();
+}
+
+/**
+ * The header search: type a plate (or part of one) and press Enter. An exact match opens its
+ * profile straight away; otherwise the matches are listed under the header, in a live
+ * region, as plain links. No autocomplete: nothing moves while you type.
+ */
+function initGlobalSearch(header) {
+  const form = header.querySelector('.global-search');
+  const results = header.querySelector('.global-results');
+  if (!form || !results) return;
+  const input = form.elements.plate;
+
+  const close = () => results.replaceChildren();
+  const match = (item) => el('li', {},
+    el('a', { href: profileUrl(item.plate) }, plateBox(item.plate),
+      el('span', {}, item.registered ? ` ${item.owner_name}${item.flat ? `, ${item.flat}` : ''}` : ' Not registered'),
+      el('span', { className: 'muted small' }, item.last_seen_at ? ` · last seen ${formatTime(item.last_seen_at)}` : ' · not seen in 30 days')));
+  const section = (title, items) => [el('h2', {}, title), el('ul', {}, items.map(match))];
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const query = normalizePlate(input.value);
+    if (!showErrors(form, { plate: query.length >= 2 ? '' : 'Type at least 2 letters or digits of a plate.' })) return;
+    results.replaceChildren(el('p', {}, 'Searching…'));
+    try {
+      const reply = await api(`/api/search?${new URLSearchParams({ q: query })}`);
+      if (reply.exact) {
+        location.assign(profileUrl(reply.exact.plate));
+        return;
+      }
+      const parts = [];
+      if (reply.near.length) parts.push(...section('Did you mean', reply.near));
+      if (reply.suffix.length) parts.push(...section(`Plates ending in ${query}`, reply.suffix));
+      if (parts.length === 0) parts.push(el('p', {}, `No plate matches "${query}" in the registry or the last 30 days of reads.`));
+      results.replaceChildren(...parts, el('button', { type: 'button', onclick: () => { close(); input.focus(); } }, 'Close results'));
+    } catch (err) {
+      if (err.status !== 401) results.replaceChildren(el('p', {}, `Could not search: ${err.message}`));
+    }
+  });
+  // Esc closes the results, from the box (focus stays there after a search) or from a link
+  // in the list. While results are open it does only that, so the typed plate is kept; with
+  // nothing open, Esc in the box clears it as a search box normally does.
+  const closeOnEscape = (event) => {
+    if (event.key !== 'Escape' || !results.hasChildNodes()) return;
+    event.preventDefault();
+    close();
+    input.focus();
+  };
+  input.addEventListener('keydown', closeOnEscape);
+  results.addEventListener('keydown', closeOnEscape);
 }
 
 function markCurrentPage(header) {
@@ -48,6 +102,7 @@ export async function initNav({ optional = false } = {}) {
     throw err;
   }
 
+  initGlobalSearch(header);
   for (const link of header.querySelectorAll('nav a')) {
     // Hiding is for tidiness only; the server refuses admin routes to guards (403) anyway.
     if ('adminOnly' in link.dataset && user.role !== 'admin') link.closest('li').hidden = true;

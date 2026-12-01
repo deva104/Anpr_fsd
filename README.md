@@ -60,7 +60,7 @@ On macOS or Linux use `cp .env.example .env` instead of `Copy-Item`.
 |---|---|
 | `npm start` | run the server |
 | `npm run dev` | run it and restart on file changes (`node --watch`) |
-| `npm run seed` | create the database, users, two devices and sample vehicles |
+| `npm run seed` | create the database, users, three devices (entry, exit lane, camera) and sample vehicles |
 | `npm test` | unit and API tests (`node --test`) |
 | `npm run e2e` | end-to-end run against a real server and a temporary database |
 
@@ -77,6 +77,10 @@ On macOS or Linux use `cp .env.example .env` instead of `Copy-Item`.
 | `GATE_OPEN_SECONDS` | 5 | the simulated barrier closes after this |
 | `INGEST_MAX_BYTES` | 5242880 | largest camera request (5 MB) |
 | `INGEST_RATE_PER_SECOND` | 20 | per-device rate limit |
+| `EXIT_POLICY` | `open_all` | exit lanes: `open_all` never traps a car inside; `same_as_entry` uses the entry rules |
+| `VISITOR_MAX_MINUTES` | 240 | a visitor (or unregistered car let in) inside longer raises an overstay alert; set 1 for a demo |
+| `DELIVERY_MAX_MINUTES` | 30 | the same for deliveries |
+| `VISITOR_SLOTS` | 10 | visitor parking slots shown on the Live Gate (0 hides the count) |
 
 ---
 

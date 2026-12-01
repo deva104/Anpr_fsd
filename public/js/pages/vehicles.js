@@ -3,7 +3,7 @@
 // changes with 403 anyway, so hiding the buttons is only for a tidy page.
 import { api } from '../api.js';
 import { initNav } from '../nav.js';
-import { badge, confirmDialog, debounce, el, formatDate, plateBox, replaceKeepingFocus, setBusy, toast } from '../ui.js';
+import { badge, confirmDialog, debounce, el, formatDate, plateLink, replaceKeepingFocus, setBusy, toast } from '../ui.js';
 import { createVehicleForm } from './vehicle-form.js';
 
 const SEARCH_DELAY_MS = 250;
@@ -84,7 +84,7 @@ function passCell({ valid_from: from, valid_until: until }) {
 
 function vehicleRow(vehicle) {
   const cells = [
-    el('td', {}, plateBox(vehicle.plate)),
+    el('td', {}, plateLink(vehicle.plate)),
     el('td', { className: 'col-owner' }, vehicle.owner_name),
     el('td', {}, vehicle.flat ?? ''),
     el('td', { className: 'col-category' }, CATEGORY_LABEL[vehicle.category] ?? vehicle.category),

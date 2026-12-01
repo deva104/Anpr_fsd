@@ -16,6 +16,8 @@ const USERS = [
 ];
 
 const MANUAL_DEVICE = { name: 'Manual gate', adapterType: 'manual', direction: 'IN' };
+// The way out, for the simulator: lets a demo show Inside now emptying and visits ending.
+const EXIT_DEVICE = { name: 'Exit lane (manual)', adapterType: 'manual', direction: 'OUT' };
 const CAMERA_DEVICE = { name: 'Main gate camera', adapterType: 'generic-http', direction: 'IN' };
 
 function vehicles(now) {
@@ -59,10 +61,12 @@ async function main() {
     let usersAdded = 0;
     for (const u of userRows) usersAdded += Number(insertUser.run(u.username, u.hash, u.role, now).changes);
 
-    let manualAdded = false;
-    if (!findDevice.get(MANUAL_DEVICE.name, MANUAL_DEVICE.adapterType)) {
-      insertDevice.run(MANUAL_DEVICE.name, MANUAL_DEVICE.adapterType, MANUAL_DEVICE.direction, null, null, now);
-      manualAdded = true;
+    let manualAdded = 0;
+    for (const device of [MANUAL_DEVICE, EXIT_DEVICE]) {
+      if (!findDevice.get(device.name, device.adapterType)) {
+        insertDevice.run(device.name, device.adapterType, device.direction, null, null, now);
+        manualAdded += 1;
+      }
     }
 
     // The camera token can only be printed when it is generated, because only its hash is kept.
@@ -102,7 +106,7 @@ async function main() {
 }
 
 function printReport(s, totals) {
-  const devicesAdded = (s.manualAdded ? 1 : 0) + (s.cameraExisted ? 0 : 1);
+  const devicesAdded = s.manualAdded + (s.cameraExisted ? 0 : 1);
   console.log(`Database: ${config.dbPath}`);
   console.log(`users     ${totals.users} total (${s.usersAdded} added). Logins: admin/admin123, guard/guard123 (development only)`);
   console.log(`devices   ${totals.devices} total (${devicesAdded} added)`);

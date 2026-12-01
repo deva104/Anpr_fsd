@@ -183,7 +183,16 @@ event_notes(id INTEGER PK, event_id INTEGER NOT NULL REFERENCES events(id) ON DE
             user_id INTEGER NOT NULL REFERENCES users(id),
             text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND 200), created_at INTEGER NOT NULL)
             -- migration 2
+presence(plate TEXT PK, vehicle_id, entered_event_id, entered_at INTEGER NOT NULL, device_id)   -- migration 3
+visits(id PK, plate, vehicle_id, entry_event_id, exit_event_id, entered_at, exited_at, duration_s)
+alerts(id PK, type CHECK(type IN ('overstay','blocked_exit')), plate, event_id, message,
+       created_at, ack_by, ack_at)
 ```
+- Presence changes when the gate opens for a read (automatically, or a guard's approve):
+  IN = inside (re-entry closes the old stay with no exit), OUT = a visit with its duration.
+- Exit rules (`src/pipeline/exit-policy.js`, policy `open_all` by default): on an OUT lane a
+  blocked car or an expired pass still gets the gate opened (blocked raises an alert), a car
+  with a recorded entry is let out, and an unknown plate with no entry goes to review.
 - Schema changes go through the numbered `MIGRATIONS` list in `src/db.js`, tracked with
   `PRAGMA user_version`, each in its own transaction (NEXT-PHASES.md A.1).
 - Device tokens: 32 random bytes, base64url. Store `sha256(token)` + last 4 chars as hint.
@@ -205,6 +214,11 @@ event_notes(id INTEGER PK, event_id INTEGER NOT NULL REFERENCES events(id) ON DE
 | PATCH | /api/events/:id/resolve | logged in |
 | POST | /api/events/:id/notes `{text}` (1-200 characters) | logged in |
 | GET | /api/lookup?q= (last digits or whole plate: exact, suffix, near) | logged in |
+| GET | /api/search?q= (registry + plates read in 30 days: exact, suffix, near) | logged in |
+| GET | /api/profile/:plate?page= (vehicle, figures, inside, visits, timeline) | logged in |
+| GET | /api/presence (inside now, longest stay first) | logged in |
+| GET | /api/alerts (open; `all=1` for the latest 50) | logged in |
+| PATCH | /api/alerts/:id/ack | logged in |
 | GET | /api/events/export.csv (same filters) | admin |
 | GET | /api/vehicles?q= | logged in |
 | POST, PUT /:id, DELETE /:id | /api/vehicles | admin |
@@ -227,7 +241,8 @@ Errors are always JSON `{ "error": "message" }` with a proper status code (400/4
 - Auth on upgrade from the JWT cookie; reject without a valid cookie.
 - Server -> client messages `{ "type": ..., "data": ... }`:
   `event:new`, `event:updated`, `event:resolved`, `gate:command`, `gate:state`, `device:status`,
-  `event:note` (`{ eventId, note }`, Phase 12). Event data includes `notes: [...]`;
+  `event:note` (`{ eventId, note }`, Phase 12), `alert:new` and `alert:ack` (the alert row,
+  Phase 13). Event data includes `notes: [...]`;
   `gate:command` data includes `reason` (set for manual opens).
 - Client reconnects with backoff (1s, 2s, 4s, max 10s) and refetches the latest events after
   reconnecting so nothing is missed.

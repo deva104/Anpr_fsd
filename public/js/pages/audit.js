@@ -31,6 +31,7 @@ const ACTION_LABEL = {
   'events.export': 'Exported CSV',
   'event.note': 'Added note',
   'gate.manual_open': 'Opened gate by hand',
+  'alert.ack': 'Acknowledged alert',
 };
 
 // Pass dates are stored as epoch seconds; show them as days, like the Vehicles page.
@@ -62,6 +63,7 @@ const DESCRIBE = {
   'event.resolve': (d, entry) => `${d.action === 'approve' ? 'Approved' : 'Denied'} ${d.plate} (${d.decision}), event #${entry.entity_id}`,
   'event.note': (d, entry) => `${d.plate}, event #${entry.entity_id}: "${d.text}"`,
   'gate.manual_open': (d) => `${d.device}: ${d.reason}`,
+  'alert.ack': (d) => d.message,
   'events.export': (d) => {
     const filters = Object.entries(d.filters ?? {}).map(([key, value]) => `${key}=${value}`).join(', ');
     return `${d.rows} events${filters ? `, filters: ${filters}` : ', no filters'}`;

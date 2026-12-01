@@ -2,6 +2,7 @@
 // Today's numbers for the Live Gate cards and hourly chart. "Today" is the India-time
 // calendar day of the server clock (received_at): never the browser's or a camera's clock.
 import express from 'express';
+import config from '../config.js';
 import { requireLogin } from '../auth.js';
 import { nowSeconds } from '../db.js';
 import { DAY_SECONDS, istDay, istDayStart } from './query.js';
@@ -12,8 +13,9 @@ const HOURS_PER_DAY = 24; // India has no daylight saving, so every day has exac
  * @param {object} deps
  * @param {import('node:sqlite').DatabaseSync} deps.db
  * @param {() => number} [deps.now]  epoch seconds; tests pass a fake clock
+ * @param {{ visitorSlots: number }} [deps.limits]
  */
-export function createStatsRouter({ db, now = nowSeconds }) {
+export function createStatsRouter({ db, now = nowSeconds, limits = { visitorSlots: config.visitorSlots } }) {
   const router = express.Router();
 
   const sql = {
@@ -34,6 +36,10 @@ export function createStatsRouter({ db, now = nowSeconds }) {
       SELECT CAST((received_at - ?) / 3600 AS INTEGER) AS hour, COUNT(*) AS n
       FROM events WHERE received_at >= ? AND received_at < ?
       GROUP BY hour`),
+    // Inside now: everyone, and visitors (a visitor pass, or an unregistered car let in).
+    inside: db.prepare(`
+      SELECT COUNT(*) AS total, COALESCE(SUM(v.category IS NULL OR v.category = 'visitor'), 0) AS visitors
+      FROM presence p LEFT JOIN vehicles v ON v.id = p.vehicle_id`),
     // Same rule as the review queue, over every day: an unresolved car from last night
     // still needs a guard this morning.
     pending: db.prepare(`
@@ -49,7 +55,8 @@ export function createStatsRouter({ db, now = nowSeconds }) {
     const hourly = new Array(HOURS_PER_DAY).fill(0);
     for (const { hour, n } of sql.hourly.all(from, from, to)) hourly[hour] = n;
     // from/to let the page link each card to the History page, and refresh at midnight.
-    res.json({ day, from, to, now: time, counts: { ...sql.counts.get(from, to) }, pending: sql.pending.get().n, hourly });
+    const inside = { ...sql.inside.get(), visitorSlots: limits.visitorSlots };
+    res.json({ day, from, to, now: time, counts: { ...sql.counts.get(from, to) }, pending: sql.pending.get().n, hourly, inside });
   });
 
   return router;

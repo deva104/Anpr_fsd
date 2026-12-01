@@ -21,10 +21,18 @@
         <li><a href="/audit.html" data-admin-only>Audit log</a></li>
       </ul>
     </nav>
+    <form class="global-search" role="search" aria-label="Find a plate" action="/vehicle.html" novalidate autocomplete="off">
+      <label for="global-q" class="visually-hidden">Find a plate</label>
+      <input id="global-q" name="plate" type="search" maxlength="20" spellcheck="false" autocapitalize="characters"
+             placeholder="Find a plate" aria-describedby="global-q-error">
+      <button type="submit">Find</button>
+      <span class="field-error" id="global-q-error"></span>
+    </form>
     <div class="user-box">
       <span data-user></span>
       <button type="button" data-logout>Log out</button>
     </div>
+    <div class="global-results" id="global-results" aria-live="polite"></div>
   </header>
 
   <main id="main" tabindex="-1">
@@ -38,6 +46,12 @@
     <section aria-labelledby="stats-title">
       <h2 id="stats-title" class="visually-hidden">Today</h2>
       <ul class="stats" id="stats" aria-busy="true"></ul>
+    </section>
+
+    <section id="alerts" class="panel alerts-strip" aria-labelledby="alerts-title">
+      <h2 id="alerts-title">Alerts <span id="alerts-count" class="count">(0)</span></h2>
+      <ul class="alerts-list" id="alerts-list" aria-labelledby="alerts-title" aria-busy="true"></ul>
+      <p class="muted small" id="alerts-empty" tabindex="-1" hidden>No open alerts. Overstays and blocked cars leaving appear here.</p>
     </section>
 
     <div class="live-grid">
@@ -70,6 +84,31 @@
               <button type="submit">Add note</button>
             </form>
           </section>
+        </section>
+
+        <section id="inside" class="panel" aria-labelledby="inside-title">
+          <div class="panel-head">
+            <h2 id="inside-title">Inside now</h2>
+            <span class="muted small" id="inside-summary" role="status"></span>
+          </div>
+          <div class="table-wrap">
+            <table class="inside-table" id="inside-table" aria-busy="true">
+              <caption class="visually-hidden">Cars inside now, longest stay first</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Plate</th>
+                  <th scope="col">Owner</th>
+                  <th scope="col">Category</th>
+                  <th scope="col">Entered</th>
+                  <th scope="col" class="num">Time inside</th>
+                  <th scope="col">Pass ends</th>
+                  <th scope="col">Status</th>
+                </tr>
+              </thead>
+              <tbody id="inside-body"></tbody>
+            </table>
+          </div>
+          <p class="empty" id="inside-empty" hidden>Nobody is inside. A car appears here when the gate lets it in, and leaves when it goes out by an exit lane.</p>
         </section>
 
         <section id="feed" class="panel" aria-labelledby="feed-title">
@@ -154,11 +193,11 @@
             </div>
             <div class="field">
               <label for="sim-direction">Direction</label>
-              <select id="sim-direction" name="direction">
-                <option value="">Device default</option>
-                <option value="IN">IN</option>
-                <option value="OUT">OUT</option>
+              <select id="sim-direction" name="direction" aria-describedby="sim-direction-hint">
+                <option value="IN">IN (entry)</option>
+                <option value="OUT">OUT (exit)</option>
               </select>
+              <span class="hint" id="sim-direction-hint">Set to the device's own direction when you pick a device.</span>
             </div>
             <fieldset class="wide camera-mode">
               <legend>Input path</legend>

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vehicle profile · Gate Console</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/pages/vehicle.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <a class="brand" href="/">Gate Console</a>
+    <nav aria-label="Main">
+      <ul>
+        <li><a href="/">Live Gate</a></li>
+        <li><a href="/vehicles.html">Vehicles</a></li>
+        <li><a href="/devices.html">Devices</a></li>
+        <li><a href="/history.html">History</a></li>
+        <li><a href="/audit.html" data-admin-only>Audit log</a></li>
+      </ul>
+    </nav>
+    <form class="global-search" role="search" aria-label="Find a plate" action="/vehicle.html" novalidate autocomplete="off">
+      <label for="global-q" class="visually-hidden">Find a plate</label>
+      <input id="global-q" name="plate" type="search" maxlength="20" spellcheck="false" autocapitalize="characters"
+             placeholder="Find a plate" aria-describedby="global-q-error">
+      <button type="submit">Find</button>
+      <span class="field-error" id="global-q-error"></span>
+    </form>
+    <div class="user-box">
+      <span data-user></span>
+      <button type="button" data-logout>Log out</button>
+    </div>
+    <div class="global-results" id="global-results" aria-live="polite"></div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="/vehicles.html">Vehicles</a></li>
+        <li><span aria-current="page" id="crumb-plate">Profile</span></li>
+      </ol>
+    </nav>
+
+    <section class="panel profile-head" aria-labelledby="profile-title" aria-busy="true" id="profile-head">
+      <h1 id="profile-title">Vehicle profile</h1>
+      <div id="profile-body"><p class="empty">Loading…</p></div>
+    </section>
+
+    <section class="panel" aria-labelledby="figures-title">
+      <h2 id="figures-title">At a glance</h2>
+      <dl class="figures" id="figures"></dl>
+    </section>
+
+    <section class="panel" aria-labelledby="visits-title">
+      <div class="panel-head">
+        <h2 id="visits-title">Visits</h2>
+        <span class="muted small">Each stay from entry to exit, newest first</span>
+      </div>
+      <div class="table-wrap">
+        <table class="visits-table" id="visits-table" aria-busy="true">
+          <caption class="visually-hidden">Visits of this plate, newest first</caption>
+          <thead>
+            <tr>
+              <th scope="col">Entered</th>
+              <th scope="col">Left</th>
+              <th scope="col" class="num">Time inside</th>
+            </tr>
+          </thead>
+          <tbody id="visits-body"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="visits-empty" hidden>No visits recorded yet. A visit starts when the gate lets the car in and ends when it leaves by an exit lane.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="timeline-title">
+      <div class="panel-head">
+        <h2 id="timeline-title">Timeline</h2>
+        <span class="muted small" id="timeline-summary"></span>
+      </div>
+      <div class="table-wrap">
+        <table class="timeline-table" id="timeline-table" aria-busy="true">
+          <caption class="visually-hidden">Every read of this plate, newest first</caption>
+          <thead>
+            <tr>
+              <th scope="col">Time</th>
+              <th scope="col">Way</th>
+              <th scope="col">Decision</th>
+              <th scope="col" class="col-reason">Reason</th>
+              <th scope="col">Device</th>
+              <th scope="col">Guard</th>
+              <th scope="col">Notes</th>
+              <th scope="col">Image</th>
+            </tr>
+          </thead>
+          <tbody id="timeline-body"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="timeline-empty" hidden>No reads of this plate yet.</p>
+      <nav class="pager" id="pager" aria-label="Timeline pages" hidden>
+        <button type="button" data-page="prev">Previous</button>
+        <span id="page-info" class="page-info"></span>
+        <button type="button" data-page="next">Next</button>
+      </nav>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>Gate Console</p>
+    <ul aria-label="About">
+      <!-- The privacy notice arrives in Phase 17; hidden until then. -->
+      <li hidden><a href="/privacy.html">Privacy notice</a></li>
+      <li><a href="/#shortcuts">Keyboard shortcuts</a></li>
+    </ul>
+  </footer>
+</body>
+</html>

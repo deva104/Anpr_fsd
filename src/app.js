@@ -12,6 +12,10 @@ import { createAuditRouter } from './routes/audit.js';
 import { createDevicesRouter } from './routes/devices.js';
 import { createEventsRouter, createSnapshotsRouter, EXPORT_MAX_ROWS } from './routes/events.js';
 import { createLookupRouter } from './routes/lookup.js';
+import { createPresenceRouter } from './routes/presence.js';
+import { createProfileRouter } from './routes/profile.js';
+import { createAlerts } from './alerts.js';
+import { createPresence } from './pipeline/presence.js';
 import { createStatsRouter } from './routes/stats.js';
 import { createVehiclesRouter } from './routes/vehicles.js';
 
@@ -29,6 +33,9 @@ import { createVehiclesRouter } from './routes/vehicles.js';
  * @param {(message: string) => void} [deps.log]
  * @param {() => number} [deps.now]                       clock for "today" in stats and export names
  * @param {number} [deps.exportMaxRows]                   largest CSV export
+ * @param {object} [deps.presence]                        from createPresence(); shared with ingest
+ * @param {object} [deps.alerts]                          from createAlerts(); shared with ingest
+ * @param {object} [deps.limits]                          overstay limits and visitor slots (tests)
  */
 export function createApp({
   db,
@@ -43,6 +50,9 @@ export function createApp({
   log = console.warn,
   now = nowSeconds,
   exportMaxRows = EXPORT_MAX_ROWS,
+  presence = createPresence({ db }),
+  alerts = createAlerts({ db, broadcast, now }),
+  limits,
 }) {
   const app = express();
   app.disable('x-powered-by');
@@ -69,9 +79,11 @@ export function createApp({
 
   app.use('/api/auth', createAuthRouter({ db, audit, loginLimiter, hub }));
   app.use('/api/audit', createAuditRouter({ audit }));
-  app.use('/api/events', createEventsRouter({ db, audit, gate, broadcast, now, exportMaxRows }));
-  app.use('/api/stats', createStatsRouter({ db, now }));
+  app.use('/api/events', createEventsRouter({ db, audit, gate, broadcast, now, exportMaxRows, presence }));
+  app.use('/api/stats', createStatsRouter({ db, now, limits }));
   app.use('/api/lookup', createLookupRouter({ db, now }));
+  app.use('/api', createPresenceRouter({ db, alerts, audit, now, limits }));
+  app.use('/api', createProfileRouter({ db, now }));
   app.use('/api/vehicles', createVehiclesRouter({ db, audit }));
   app.use('/api', createDevicesRouter({ db, gate, audit, broadcast }));
   app.use('/snapshots', createSnapshotsRouter({ snapshotDir }));

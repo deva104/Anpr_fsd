@@ -11,6 +11,9 @@ import { openDb } from '../src/db.js';
 import { createApp } from '../src/app.js';
 import { createGate } from '../src/pipeline/gate.js';
 import { createIngest } from '../src/pipeline/ingest.js';
+import { createOverstayWatch } from '../src/pipeline/overstay.js';
+import { createPresence } from '../src/pipeline/presence.js';
+import { createAlerts } from '../src/alerts.js';
 import { createAttemptLimiter, createTokenBucket } from '../src/ratelimit.js';
 import { createHub } from '../src/ws.js';
 import { newDeviceToken, SESSION_COOKIE, signSessionToken } from '../src/auth.js';
@@ -26,13 +29,15 @@ export const PASSWORDS = { admin: 'admin-pass', guard: 'guard-pass', 'old-guard'
 /**
  * @param {import('node:test').TestContext} t
  * @param {{ rate?: { capacity: number, refillPerSecond: number }, maxBytes?: number, heartbeatMs?: number,
- *           exportMaxRows?: number }} [options]
+ *           exportMaxRows?: number, limits?: object, exitPolicy?: string }} [options]
  */
 export async function startTestServer(t, {
   rate = { capacity: 1000, refillPerSecond: 1000 },
   maxBytes = 64 * 1024,
   heartbeatMs = 60_000,
   exportMaxRows,
+  limits = { visitorMaxMinutes: 240, deliveryMaxMinutes: 30, visitorSlots: 10 },
+  exitPolicy = 'open_all',
 } = {}) {
   const db = openDb(':memory:');
   const tokens = { camera: newDeviceToken(), disabledCamera: newDeviceToken(), exitCamera: newDeviceToken() };
@@ -69,11 +74,16 @@ export async function startTestServer(t, {
     hub.broadcast(type, data);
   };
   const gate = createGate({ db, broadcast, openMs: 50, now });
-  const ingest = createIngest({ db, gate, broadcast, now, log, snapshotDir, debounceSeconds: 30, confAuto: 85 });
+  const presence = createPresence({ db });
+  const alerts = createAlerts({ db, broadcast, now });
+  const ingest = createIngest({ db, gate, broadcast, now, log, snapshotDir, debounceSeconds: 30, confAuto: 85, presence, alerts, exitPolicy });
+  // Not started: tests move the fake clock and call overstay.check() themselves.
+  const overstay = createOverstayWatch({ db, alerts, now, limits });
   const ingestLimiter = createTokenBucket(rate);
   const loginLimiter = createAttemptLimiter({ maxAttempts: 5, windowMs: 10 * 60 * 1000, now: () => clock * 1000 });
   const app = createApp({
     db, ingest, gate, ingestLimiter, broadcast, hub, loginLimiter, ingestMaxBytes: maxBytes, snapshotDir, log, now, exportMaxRows,
+    presence, alerts, limits,
   });
 
   const server = app.listen(0, '127.0.0.1');
@@ -92,7 +102,7 @@ export async function startTestServer(t, {
   });
 
   return {
-    base, db, hub, messages, logs, snapshotDir,
+    base, db, hub, messages, logs, snapshotDir, overstay,
     wsUrl: `ws://127.0.0.1:${port}/ws`,
     tokens: { camera: tokens.camera.token, disabledCamera: tokens.disabledCamera.token, exitCamera: tokens.exitCamera.token },
     advance(seconds) { clock += seconds; },

@@ -21,10 +21,18 @@
         <li><a href="/audit.html" data-admin-only>Audit log</a></li>
       </ul>
     </nav>
+    <form class="global-search" role="search" aria-label="Find a plate" action="/vehicle.html" novalidate autocomplete="off">
+      <label for="global-q" class="visually-hidden">Find a plate</label>
+      <input id="global-q" name="plate" type="search" maxlength="20" spellcheck="false" autocapitalize="characters"
+             placeholder="Find a plate" aria-describedby="global-q-error">
+      <button type="submit">Find</button>
+      <span class="field-error" id="global-q-error"></span>
+    </form>
     <div class="user-box">
       <span data-user></span>
       <button type="button" data-logout>Log out</button>
     </div>
+    <div class="global-results" id="global-results" aria-live="polite"></div>
   </header>
 
   <main id="main" tabindex="-1">

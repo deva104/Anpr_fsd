@@ -12,7 +12,9 @@ import config from '../config.js';
 import { nowSeconds, transaction } from '../db.js';
 import { checkPlateRead, normalizeConfidence, normalizeDirection } from './normalize.js';
 import { decide } from './decide.js';
-import { gateActionFor } from './gate.js';
+import { applyExitPolicy } from './exit-policy.js';
+import { createPresence, metaWithPresenceNote, REENTRY_NOTE } from './presence.js';
+import { ALERT_TYPES, createAlerts } from '../alerts.js';
 import { DeviceAuthError, ValidationError } from './errors.js';
 import { attachNotes, EVENT_VIEW_SELECT } from './event-view.js';
 
@@ -30,6 +32,9 @@ const IMAGE_KINDS = new Set(['full', 'plate']);
  * @param {(type: string, data: object) => void} [deps.broadcast]
  * @param {() => number} [deps.now]                  server clock, epoch seconds
  * @param {(message: string) => void} [deps.log]
+ * @param {ReturnType<import('./presence.js').createPresence>} deps.presence   who is inside
+ * @param {ReturnType<import('../alerts.js').createAlerts>} deps.alerts        guard alerts
+ * @param {string} [deps.exitPolicy]                 'open_all' or 'same_as_entry'
  * @returns {(event: object) => { status: 'ok'|'duplicate'|'debounced', eventId: number, decision?: string, reason?: string }}
  */
 export function createIngest({
@@ -41,6 +46,10 @@ export function createIngest({
   snapshotDir = config.snapshotDir,
   debounceSeconds = config.debounceSeconds,
   confAuto = config.confAuto,
+  // Both only wrap the database, so separate instances (the default) behave the same.
+  presence = createPresence({ db }),
+  alerts = createAlerts({ db, broadcast, now }),
+  exitPolicy = config.exitPolicy,
 }) {
   // Prepared once; the closure keeps them for every call.
   const sql = {
@@ -81,9 +90,27 @@ export function createIngest({
     return device;
   }
 
+  // Step 6: the entry rules (decide.js), then the exit rules for an OUT lane, which need to
+  // know whether the plate's entry was recorded.
   function decideFor(read, at) {
     const vehicles = sql.candidates.all(read.plate.length - 1, read.plate.length + 1);
-    return decide({ plate: read.plate, confidence: read.confidence, now: at }, vehicles, { confAuto });
+    const verdict = decide({ plate: read.plate, confidence: read.confidence, now: at }, vehicles, { confAuto });
+    const inside = presence.isInside(read.plate);
+    return { ...applyExitPolicy(verdict, { direction: read.direction, inside, plate: read.plate, policy: exitPolicy }), inside };
+  }
+
+  /**
+   * The gate opened for this read: update who is inside, and for a blocked car let out of
+   * an exit lane, store an alert. Runs inside the event's transaction; returns the alert
+   * (if any) to announce after the commit.
+   */
+  function admit(eventId, read, outcome, at, deviceId) {
+    if (outcome.gateAction === 'open') {
+      presence.record({ eventId, plate: read.plate, vehicleId: outcome.vehicleId, direction: read.direction, at, deviceId });
+    }
+    return outcome.alert
+      ? alerts.raise({ type: ALERT_TYPES.BLOCKED_EXIT, plate: read.plate, eventId, message: outcome.alert }, { announce: false })
+      : null;
   }
 
   // A camera may resend an event it thinks failed. Its own event id catches that; without
@@ -95,8 +122,7 @@ export function createIngest({
     return `sha1:${hash}`;
   }
 
-  function runGate(eventId, deviceId, decision) {
-    const action = gateActionFor(decision);
+  function runGate(eventId, deviceId, action) {
     if (action) gate.command({ eventId, deviceId, action, trigger: 'auto' });
   }
 
@@ -108,11 +134,17 @@ export function createIngest({
     if (read.confidence <= existing.confidence || existing.resolved_action !== null) return unchanged;
 
     const verdict = decideFor(read, receivedAt);
-    sql.improveEvent.run(read.plateRaw, read.confidence, verdict.decision, verdict.reason, verdict.vehicleId, existing.id);
+    const changed = verdict.decision !== existing.decision;
+    const alert = transaction(db, () => {
+      sql.improveEvent.run(read.plateRaw, read.confidence, verdict.decision, verdict.reason, verdict.vehicleId, existing.id);
+      // Presence moves only when the better read changes what the gate does.
+      return changed ? admit(existing.id, read, verdict, receivedAt, deviceId) : null;
+    });
     broadcast('event:updated', viewOf(existing.id));
+    if (alert) alerts.announce(alert);
     // In practice this is "review (low confidence)" becoming "allowed": the car is still at
     // the barrier, so open it rather than make it wait for a guard.
-    if (verdict.decision !== existing.decision) runGate(existing.id, deviceId, verdict.decision);
+    if (changed) runGate(existing.id, deviceId, verdict.gateAction);
     return { status: 'debounced', eventId: existing.id, decision: verdict.decision, reason: verdict.reason };
   }
 
@@ -159,18 +191,23 @@ export function createIngest({
     }
 
     const verdict = decideFor(read, receivedAt);                                    // step 6
+    // A car let in while already "inside" left unseen: say so on the new read.
+    const meta = read.direction === 'IN' && verdict.gateAction === 'open' && verdict.inside
+      ? metaWithPresenceNote(read.meta, REENTRY_NOTE)
+      : read.meta;
 
-    const eventId = transaction(db, () => {                                         // step 7
+    const { eventId, alert } = transaction(db, () => {                              // step 7
       const id = Number(sql.insertEvent.run(
         device.id, key, read.plateRaw, read.plate, read.confidence, read.capturedAt, receivedAt,
-        read.direction, verdict.decision, verdict.reason, verdict.vehicleId, read.sourceUserId, read.meta,
+        read.direction, verdict.decision, verdict.reason, verdict.vehicleId, read.sourceUserId, meta,
       ).lastInsertRowid);
       saveImages(id, read.images);
-      return id;
+      return { eventId: id, alert: admit(id, read, verdict, receivedAt, device.id) };
     });
 
     broadcast('event:new', viewOf(eventId));                                        // step 8
-    runGate(eventId, device.id, verdict.decision);                                  // step 9
+    if (alert) alerts.announce(alert);
+    runGate(eventId, device.id, verdict.gateAction);                                // step 9
     return { status: 'ok', eventId, decision: verdict.decision, reason: verdict.reason };
   };
 }

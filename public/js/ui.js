@@ -53,6 +53,15 @@ export function plateBox(plate, { large = false } = {}) {
     el('span', { className: 'plate-text', 'aria-hidden': 'true' }, formatPlate(plate)));
 }
 
+/** The profile page of a plate (vehicle.html), registered or not. */
+export const profileUrl = (plate) => `/vehicle.html?${new URLSearchParams({ plate })}`;
+
+/** A plate box that is a link to the plate's profile. */
+export function plateLink(plate, options = {}) {
+  return el('a', { className: 'plate-link', href: profileUrl(plate), 'aria-label': `${plate}: open its profile` },
+    plateBox(plate, options));
+}
+
 /* ---------- Dates and times (always India time) ---------- */
 
 const ZONE = 'Asia/Kolkata';
