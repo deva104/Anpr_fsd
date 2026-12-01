@@ -4,7 +4,7 @@
 // changes with 403 anyway). The list stays current over the WebSocket, so a new camera's
 // first read shows it as online here straight away.
 import { api } from '../api.js';
-import { initNav } from '../nav.js';
+import { initNav, setSiteName } from '../nav.js';
 import { connectLive } from '../ws.js';
 import {
   confirmDialog, deviceStatus, el, replaceKeepingFocus, setBusy, setClockOffset, timeEl, toast,
@@ -214,6 +214,7 @@ function onSaved(reply, { isNew }) {
 function listen(live) {
   // Sent when any admin adds or changes a device, and on camera heartbeats.
   live.on('device:status', upsert);
+  live.on('settings:updated', ({ values }) => setSiteName(values.siteName));
   live.on('event:new', (event) => {
     const device = state.devices.get(event.device_id);
     if (device && (device.last_seen_at ?? 0) < event.received_at) upsert({ ...device, last_seen_at: event.received_at });

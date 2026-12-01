@@ -30,8 +30,9 @@ form.addEventListener('submit', async (event) => {
 
   submit.disabled = true;
   try {
-    await api('/api/auth/login', { method: 'POST', body: { username, password }, redirectOn401: false });
-    location.assign(nextPage());
+    const { user } = await api('/api/auth/login', { method: 'POST', body: { username, password }, redirectOn401: false });
+    // A temporary password (new account or reset): choose a real one before anything else.
+    location.assign(user.mustChangePassword ? '/account.html' : nextPage());
   } catch (err) {
     form.elements.password.value = '';
     // 401 does not say which of the two was wrong, on purpose; 429 is the rate limit.

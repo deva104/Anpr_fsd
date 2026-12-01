@@ -17,7 +17,10 @@ import { createProfileRouter } from './routes/profile.js';
 import { createAlerts } from './alerts.js';
 import { createPresence } from './pipeline/presence.js';
 import { createStatsRouter } from './routes/stats.js';
+import { createSettingsRouter } from './routes/settings.js';
+import { createUsersRouter } from './routes/users.js';
 import { createVehiclesRouter } from './routes/vehicles.js';
+import { createSettings } from './settings.js';
 
 /**
  * @param {object} deps
@@ -26,7 +29,7 @@ import { createVehiclesRouter } from './routes/vehicles.js';
  * @param {{ getState: Function }} deps.gate              from createGate()
  * @param {{ take: (key: string) => boolean }} deps.ingestLimiter
  * @param {(type: string, data: object) => void} [deps.broadcast]  live updates to browsers
- * @param {{ disconnectSession: Function }} [deps.hub]    WebSocket hub, for logout
+ * @param {{ disconnectSession: Function, disconnectUser: Function }} [deps.hub]  WebSocket hub: ends sockets
  * @param {object} [deps.loginLimiter]                   tests pass one with a fake clock
  * @param {number} [deps.ingestMaxBytes]
  * @param {string} [deps.snapshotDir]
@@ -35,7 +38,8 @@ import { createVehiclesRouter } from './routes/vehicles.js';
  * @param {number} [deps.exportMaxRows]                   largest CSV export
  * @param {object} [deps.presence]                        from createPresence(); shared with ingest
  * @param {object} [deps.alerts]                          from createAlerts(); shared with ingest
- * @param {object} [deps.limits]                          overstay limits and visitor slots (tests)
+ * @param {object} [deps.settings]                        from createSettings(); shared with ingest, gate, overstay
+ * @param {(changes: object[]) => void} [deps.onSettingsSaved]  run after an admin saves settings
  */
 export function createApp({
   db,
@@ -52,7 +56,8 @@ export function createApp({
   exportMaxRows = EXPORT_MAX_ROWS,
   presence = createPresence({ db }),
   alerts = createAlerts({ db, broadcast, now }),
-  limits,
+  settings = createSettings({ db }),
+  onSettingsSaved,
 }) {
   const app = express();
   app.disable('x-powered-by');
@@ -77,12 +82,14 @@ export function createApp({
   // Camera and simulator inputs. Each adapter reads its own body (JSON, form, multipart).
   mountAdapters(app, { db, ingest, limiter: ingestLimiter, maxBytes: ingestMaxBytes, broadcast, log });
 
-  app.use('/api/auth', createAuthRouter({ db, audit, loginLimiter, hub }));
+  app.use('/api/auth', createAuthRouter({ db, audit, loginLimiter, hub, settings }));
+  app.use('/api/users', createUsersRouter({ db, audit, hub, now }));
+  app.use('/api/settings', createSettingsRouter({ settings, audit, broadcast, onSaved: onSettingsSaved }));
   app.use('/api/audit', createAuditRouter({ audit }));
   app.use('/api/events', createEventsRouter({ db, audit, gate, broadcast, now, exportMaxRows, presence }));
-  app.use('/api/stats', createStatsRouter({ db, now, limits }));
+  app.use('/api/stats', createStatsRouter({ db, now, settings }));
   app.use('/api/lookup', createLookupRouter({ db, now }));
-  app.use('/api', createPresenceRouter({ db, alerts, audit, now, limits }));
+  app.use('/api', createPresenceRouter({ db, alerts, audit, now, settings }));
   app.use('/api', createProfileRouter({ db, now }));
   app.use('/api/vehicles', createVehiclesRouter({ db, audit }));
   app.use('/api', createDevicesRouter({ db, gate, audit, broadcast }));

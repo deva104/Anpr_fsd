@@ -1,6 +1,6 @@
 // Live updates to browsers over WebSocket (path /ws). Server -> browser only; every message
-// is JSON { type, data }: event:new, event:updated, event:resolved, gate:command,
-// gate:state, device:status.
+// is JSON { type, data }: event:new, event:updated, event:resolved, event:note, gate:command,
+// gate:state, device:status, alert:new, alert:ack, settings:updated.
 import { WebSocket, WebSocketServer } from 'ws';
 import { SESSION_COOKIE, parseCookies, verifySession } from './auth.js';
 
@@ -46,6 +46,8 @@ export function createHub({ db, path = '/ws', heartbeatMs = 30_000, log = consol
       log(`[ws] refused connection without a valid session from ${req.socket.remoteAddress}`);
       return refuse(socket, 401, 'Unauthorized');
     }
+    // A temporary password must be changed before live plates are shown.
+    if (session.user.mustChangePassword) return refuse(socket, 403, 'Forbidden');
 
     wss.handleUpgrade(req, socket, head, (ws) => {
       clients.set(ws, { token, userId: session.user.id, alive: true });
@@ -94,6 +96,17 @@ export function createHub({ db, path = '/ws', heartbeatMs = 30_000, log = consol
     disconnectSession(token) {
       for (const [ws, client] of clients) {
         if (client.token === token) ws.close(CLOSE_SESSION_ENDED, 'logged out');
+      }
+    },
+
+    /**
+     * Close every socket of one user, at once rather than at the next heartbeat (password
+     * change or reset, deactivation, role change, "Sign out everywhere"). A browser whose
+     * cookie is still good, such as the one that changed its own password, reconnects.
+     */
+    disconnectUser(userId) {
+      for (const [ws, client] of clients) {
+        if (client.userId === userId) ws.close(CLOSE_SESSION_ENDED, 'session ended');
       }
     },
 

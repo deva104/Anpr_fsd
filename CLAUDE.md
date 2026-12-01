@@ -153,7 +153,9 @@ starting point for future cameras (not registered).
 ```sql
 users(id INTEGER PK, username TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL,
       role TEXT NOT NULL CHECK(role IN ('admin','guard')), active INTEGER NOT NULL DEFAULT 1,
-      created_at INTEGER NOT NULL)
+      created_at INTEGER NOT NULL,
+      token_version INTEGER NOT NULL DEFAULT 0,                  -- migration 4: JWT tv must match
+      must_change_password INTEGER NOT NULL DEFAULT 0)           -- migration 4: temporary password
 devices(id INTEGER PK, name TEXT NOT NULL, adapter_type TEXT NOT NULL,
         direction TEXT NOT NULL CHECK(direction IN ('IN','OUT')),
         token_hash TEXT UNIQUE, token_hint TEXT, enabled INTEGER NOT NULL DEFAULT 1,
@@ -187,7 +189,16 @@ presence(plate TEXT PK, vehicle_id, entered_event_id, entered_at INTEGER NOT NUL
 visits(id PK, plate, vehicle_id, entry_event_id, exit_event_id, entered_at, exited_at, duration_s)
 alerts(id PK, type CHECK(type IN ('overstay','blocked_exit')), plate, event_id, message,
        created_at, ack_by, ack_at)
+settings(key TEXT PK, value TEXT NOT NULL, updated_by, updated_at INTEGER NOT NULL)   -- migration 4
+  -- index (migration 4): audit_log(user_id, action, created_at) for last login / recent sign-ins
 ```
+- Live settings (`src/settings.js`, Phase 14): the `.env` values are the defaults, a value an
+  admin saves on the Settings page wins. One in-memory object is shared by the pipeline
+  (confAuto, debounceSeconds, exitPolicy), the gate (gateOpenSeconds), the overstay timer, the
+  stats and presence routes (visitorSlots), so a change applies to the next read without a
+  restart. Keys and ranges: siteName (text, 60), confAuto 50-99, debounceSeconds 0-120,
+  gateOpenSeconds 2-30, exitPolicy open_all/same_as_entry, visitorSlots 0-10000,
+  visitorMaxMinutes and deliveryMaxMinutes 1-10080, event/snapshotRetentionDays 1-3650.
 - Presence changes when the gate opens for a read (automatically, or a guard's approve):
   IN = inside (re-entry closes the old stay with no exit), OUT = a visit with its duration.
 - Exit rules (`src/pipeline/exit-policy.js`, policy `open_all` by default): on an OUT lane a
@@ -206,7 +217,14 @@ alerts(id PK, type CHECK(type IN ('overstay','blocked_exit')), plate, event_id, 
 | Method | Path | Access |
 |---|---|---|
 | POST | /api/auth/login, /api/auth/logout | public / logged in |
-| GET | /api/auth/me | logged in |
+| GET | /api/auth/me (user incl. `mustChangePassword`, `site: { name }`) | logged in |
+| POST | /api/auth/password `{currentPassword, newPassword}` (new cookie; other sessions end) | logged in |
+| POST | /api/auth/sign-out-everywhere | logged in |
+| GET | /api/auth/logins (your last 10 sign-ins, failures included) | logged in |
+| GET, POST | /api/users (list with last login; add with a temporary password) | admin |
+| PATCH | /api/users/:id `{active}` or `{role}` (not yourself; ends their sessions) | admin |
+| POST | /api/users/:id/reset-password (temporary password, returned once) | admin |
+| GET, PUT | /api/settings (PUT `{values: {key: value}}`, audited old -> new) | admin |
 | POST | /api/ingest/manual | logged in |
 | POST | /ingest/http/:token, /ingest/http (X-Device-Key) | device token |
 | GET | /api/events?plate=&decision=&device=&from=&to=&page=&size= | logged in |
@@ -242,17 +260,33 @@ Errors are always JSON `{ "error": "message" }` with a proper status code (400/4
 - Server -> client messages `{ "type": ..., "data": ... }`:
   `event:new`, `event:updated`, `event:resolved`, `gate:command`, `gate:state`, `device:status`,
   `event:note` (`{ eventId, note }`, Phase 12), `alert:new` and `alert:ack` (the alert row,
-  Phase 13). Event data includes `notes: [...]`;
+  Phase 13), `settings:updated` (`{ values, changed }`, Phase 14). Event data includes `notes: [...]`;
   `gate:command` data includes `reason` (set for manual opens).
 - Client reconnects with backoff (1s, 2s, 4s, max 10s) and refetches the latest events after
   reconnecting so nothing is missed.
+- Close code 4001 = this user's session ended. The client asks `/api/auth/me` first: the browser
+  that changed its own password has a new cookie and reconnects; any other goes to login.
 
 ### Auth
 - bcryptjs password hashes; JWT (12 h) in an httpOnly, SameSite=Strict cookie named `token`.
-- Middleware `requireLogin`, `requireRole('admin')`.
-- Hand-written login rate limit: 5 failed attempts per username per 10 minutes.
+- Middleware `requireLogin`, `requireRole('admin')`, and `requireSession` (the Account page's
+  routes only: it also lets in a user who must still change a temporary password; everything
+  else answers 403 `{ code: 'password_change_required' }` and the browser goes to account.html).
+- Session revoke (Phase 14): JWTs carry `tv`; `verifySession` (every request and the 30 s
+  socket recheck) refuses a token whose `tv` differs from `users.token_version`. The version goes
+  up on a password change or reset, deactivation, a role change and "Sign out everywhere", and
+  the hub closes that user's sockets at once (`disconnectUser`). Logout still ends one browser.
+- Passwords (`src/passwords.js`): 10-128 characters, not containing the username, different
+  from the current one. Temporary passwords: 12 characters without look-alikes (0 O 1 l I).
+  New users and reset users get `must_change_password`.
+- Users page guards: nobody deactivates or changes the role of their own account, the last
+  active admin stays one, and your own password is changed on the Account page.
+- Hand-written login rate limit: 5 failed attempts per username per 10 minutes (wrong current
+  passwords on the Account page count too).
 - Audit log: login, logout, vehicle create/update/delete, device create/update/rotate,
-  event resolve.
+  event resolve, `auth.password_change`, `auth.sign_out_everywhere`, `user.create`,
+  `user.deactivate`, `user.reactivate`, `user.role_change`, `user.reset_password` (never the
+  password), `settings.update` (each change as [old, new]).
 
 ---
 
@@ -261,7 +295,11 @@ Multi-page app, each page its own HTML file + its own module in `public/js/pages
 Shared modules: `api.js` (fetch wrapper, JSON, redirects to /login.html on 401),
 `ws.js` (WebSocket client with reconnect + simple event emitter), `ui.js` (el(), badge(),
 plateBox(), formatTime(), toast(), confirmDialog() using the native `<dialog>`),
-`nav.js` (header + nav + logged-in user, hides admin links for guards).
+`nav.js` (header + nav + logged-in user linking to account.html, site name, hides admin
+links for guards, sends a temporary-password user to account.html), `prefs.js` (the four
+per-browser Live Gate preferences in localStorage: `gate.alarmMuted`, `gate.shortcuts`,
+`gate.announce`, `gate.desktopAlerts`; only this module touches localStorage),
+`passwords.js` (password rules as a live checklist, Show buttons).
 
 ### Pages
 1. **login.html**: form, inline error, redirects to index.
@@ -286,6 +324,13 @@ plateBox(), formatTime(), toast(), confirmDialog() using the native `<dialog>`),
 5. **history.html**: filters (plate, decision, device, date range) kept in the URL query string
    (URLSearchParams) so a filtered view can be bookmarked, paginated table, CSV export (admin).
 6. **audit.html** (admin): paginated audit log.
+7. **users.html** (admin, Phase 14): username, role, status, last login; add a user with a
+   temporary password (Show toggle); reset password (shown once, Copy); deactivate/reactivate;
+   make admin/guard. Every action is confirmed and audited.
+8. **account.html** (everyone, Phase 14): change password with a live checklist; recent
+   sign-ins; Sign out everywhere; this browser's Live Gate preferences.
+9. **settings.html** (admin, Phase 14): the live settings, built from GET /api/settings,
+   grouped, each with its range, default and last change; only changed values are sent.
 
 ### Gate simulator (on index.html)
 - Preset buttons generated from `public/js/scenarios.js`:
@@ -327,15 +372,17 @@ limits on login and ingest; WebSocket auth; JSON error messages never leak stack
 gate-console/
   CLAUDE.md  README.md  package.json  .env.example  .gitignore
   src/
-    server.js  config.js  db.js  auth.js  ws.js  audit.js  ratelimit.js
+    server.js  config.js  db.js  auth.js  ws.js  audit.js  ratelimit.js  settings.js  passwords.js
     pipeline/  ingest.js  normalize.js  decide.js  gate.js  errors.js
     adapters/  index.js  manual.js  generic-http.js  _template.js
-    routes/    auth.js  events.js  vehicles.js  devices.js  stats.js  audit.js
+    routes/    auth.js  events.js  vehicles.js  devices.js  stats.js  audit.js  users.js  settings.js
   public/
     login.html  index.html  vehicles.html  devices.html  history.html  audit.html
+    users.html  account.html  settings.html
     css/style.css
-    js/ api.js  ws.js  ui.js  nav.js  scenarios.js
+    js/ api.js  ws.js  ui.js  nav.js  scenarios.js  prefs.js  passwords.js
     js/pages/ login.js  live.js  vehicles.js  devices.js  history.js  audit.js
+              users.js  account.js  settings.js
   tools/  seed.js  fake-camera.js  e2e.js
   test/   normalize.test.js  decide.test.js  generic-http.test.js  pipeline.test.js
   data/   (gitignored) gate.db  snapshots/

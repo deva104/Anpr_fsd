@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settings · Gate Console</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/pages/settings.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <a class="brand" href="/">Gate Console</a>
+    <nav aria-label="Main">
+      <ul>
+        <li><a href="/">Live Gate</a></li>
+        <li><a href="/vehicles.html">Vehicles</a></li>
+        <li><a href="/devices.html">Devices</a></li>
+        <li><a href="/history.html">History</a></li>
+        <li><a href="/users.html" data-admin-only>Users</a></li>
+        <li><a href="/settings.html" data-admin-only>Settings</a></li>
+        <li><a href="/audit.html" data-admin-only>Audit log</a></li>
+      </ul>
+    </nav>
+    <form class="global-search" role="search" aria-label="Find a plate" action="/vehicle.html" novalidate autocomplete="off">
+      <label for="global-q" class="visually-hidden">Find a plate</label>
+      <input id="global-q" name="plate" type="search" maxlength="20" spellcheck="false" autocapitalize="characters"
+             placeholder="Find a plate" aria-describedby="global-q-error">
+      <button type="submit">Find</button>
+      <span class="field-error" id="global-q-error"></span>
+    </form>
+    <div class="user-box">
+      <a href="/account.html" data-user>Account</a>
+      <button type="button" data-logout>Log out</button>
+    </div>
+    <div class="global-results" id="global-results" aria-live="polite"></div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section class="panel" aria-labelledby="settings-title">
+      <div class="panel-head">
+        <h1 id="settings-title">Settings</h1>
+      </div>
+      <p class="muted small">
+        Changes apply straight away, to the next plate read and on every open Live Gate page, with no
+        restart. Each change is written to the audit log with its old and new value. The defaults come
+        from the server's .env file.
+      </p>
+      <form id="settings-form" class="settings-form" novalidate autocomplete="off">
+        <div id="settings-fields" class="settings-fields" aria-busy="true">
+          <p class="empty" id="settings-loading">Loading…</p>
+        </div>
+        <div class="actions">
+          <button type="submit" class="primary" id="settings-save" disabled>Save changes</button>
+        </div>
+      </form>
+      <p class="small" id="settings-status" role="status"></p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>Gate Console</p>
+    <ul aria-label="About">
+      <!-- The privacy notice arrives in Phase 17; hidden until then. -->
+      <li hidden><a href="/privacy.html">Privacy notice</a></li>
+      <li><a href="/#shortcuts">Keyboard shortcuts</a></li>
+    </ul>
+  </footer>
+</body>
+</html>

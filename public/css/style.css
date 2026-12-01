@@ -791,3 +791,71 @@ kbd {
   .global-search input { flex: 1; width: auto; }
   .timeline-table .col-reason { display: none; }
 }
+
+/* =====================================================================
+   Shared by users.html and account.html (Phase 14)
+   ===================================================================== */
+/* The user name in the header is the link to the Account page. */
+.user-box a[aria-current="page"] { font-weight: 600; }
+/* A password box with its Show button; pressed = the password is showing. */
+.password-row { display: flex; gap: 6px; }
+.password-row input { flex: 1; min-width: 0; }
+.show-password[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.password-form .actions { display: flex; gap: 8px; }
+
+/* =====================================================================
+   Page: users.html
+   ===================================================================== */
+#users-status { margin: 0 0 6px; min-height: 1.4em; }
+.users-table td, .users-table th { white-space: nowrap; }
+/* The username is the row header: read like a cell, not like a column header. */
+.users-table tbody th { color: var(--text); background: none; }
+.users-table td.col-actions { width: 1%; }
+.users-table tr[data-active="false"] th, .users-table tr[data-active="false"] td { color: var(--muted); }
+.user-dialog, .password-dialog { width: 100%; max-width: min(520px, calc(100vw - 32px)); }
+.user-dialog h2, .password-dialog h2 { margin-bottom: 10px; }
+#user-form { display: flex; flex-direction: column; gap: 8px; }
+.role-choice { display: flex; flex-direction: column; gap: 2px; }
+.role-choice .check { padding: 2px 0; flex-wrap: wrap; }
+#temp-copy-status { margin: 0; min-height: 1.4em; }
+
+/* =====================================================================
+   Page: account.html
+   ===================================================================== */
+.page-title { margin-bottom: 8px; }
+#forced { margin: 0 0 var(--gap); }
+.account-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: var(--gap);
+  align-items: start;
+}
+.password-form { display: flex; flex-direction: column; gap: 8px; }
+.password-form p { margin: 0; }
+/* The checklist says "Done" or "Not yet" in words; the colour only repeats it. */
+.checklist { margin: 4px 0 0; padding: 0; list-style: none; font-size: 0.9rem; }
+.checklist li { padding: 1px 0; }
+.rule-state { display: inline-block; min-width: 4.5em; font-weight: 600; }
+.checklist li[data-met="true"] .rule-state { color: var(--allowed); }
+.checklist li[data-met="false"] .rule-state { color: var(--muted); }
+.logins-table td { white-space: nowrap; }
+.prefs { display: flex; flex-direction: column; gap: 2px; }
+.prefs .check { padding: 3px 0; }
+#password-status, #prefs-status { margin: 6px 0 0; min-height: 1.4em; }
+
+/* =====================================================================
+   Page: settings.html
+   ===================================================================== */
+.settings-form { display: flex; flex-direction: column; gap: var(--gap); }
+.settings-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); /* 2 x 2 groups on a laptop */
+  gap: var(--gap);
+  align-items: start;
+}
+/* min-width: 0 overrides a fieldset's default min-content, which let the long exit-policy option widen the page on a phone. */
+.settings-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.settings-group .num-input { width: 8em; align-self: flex-start; }
+.settings-group select { max-width: 100%; }
+.settings-form > .actions { display: flex; justify-content: flex-end; }
+#settings-status { margin: 6px 0 0; min-height: 1.4em; }

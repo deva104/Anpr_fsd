@@ -1,9 +1,9 @@
 // Live updates: a WebSocket to /ws that reconnects by itself, plus a small event emitter
 // so pages can subscribe to message types: live.on('event:new', (event) => ...).
-import { api, goToLogin } from './api.js';
+import { api } from './api.js';
 import { setOffline } from './ui.js';
 
-const SESSION_ENDED = 4001;          // the server closed the socket because of logout or expiry
+const SESSION_ENDED = 4001;          // the server ended this session (logout, expiry, password change...)
 const FIRST_RETRY_MS = 1000;
 const MAX_RETRY_MS = 10_000;
 // After this many failed attempts in a row (about 3 s) the offline banner explains the pause.
@@ -73,7 +73,10 @@ export function connectLive(path = '/ws') {
 
     socket.addEventListener('close', (event) => {
       if (event.code === SESSION_ENDED) {
-        goToLogin();
+        // Every session of this user was ended (a password change, a reset, "Sign out
+        // everywhere"). If this browser still has a good cookie, for example the one that
+        // changed the password, carry on; otherwise retry()'s check takes it to the login page.
+        retry();
         return;
       }
       const retryInMs = Math.min(FIRST_RETRY_MS * 2 ** failures, MAX_RETRY_MS);

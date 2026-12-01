@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { MIGRATIONS, SCHEMA_VERSION, migrate, openDb, nowSeconds } from '../src/db.js';
 
 const PHASE_10_SCHEMA = readFileSync(new URL('./fixtures/phase10-schema.sql', import.meta.url), 'utf8');
-const ALL_TABLES = ['alerts', 'audit_log', 'devices', 'event_notes', 'events', 'gate_commands', 'presence', 'users', 'vehicles', 'visits'];
+const ALL_TABLES = ['alerts', 'audit_log', 'devices', 'event_notes', 'events', 'gate_commands', 'presence', 'settings', 'users', 'vehicles', 'visits'];
 const tablesOf = (db) => db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((r) => r.name);
 const columnsOf = (db, table) => db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all().map((r) => r.name);
 const versionOf = (db) => db.prepare('PRAGMA user_version').get().user_version;
@@ -67,6 +67,8 @@ test('migrating a Phase 10 database keeps every row and adds the new parts', () 
     for (const [table, rows] of [['users', 1], ['devices', 1], ['vehicles', 1], ['events', 1], ['gate_commands', 1], ['audit_log', 1]]) {
       assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, rows, table);
     }
+    // Existing users keep their sessions (version 0, as old tokens carry) and their passwords.
+    assert.deepEqual({ ...db.prepare('SELECT token_version, must_change_password FROM users').get() }, { token_version: 0, must_change_password: 0 });
     // The old gate command is still there, with no reason; new ones can carry one.
     assert.deepEqual({ ...db.prepare('SELECT event_id, action, reason FROM gate_commands').get() }, { event_id: 7, action: 'open', reason: null });
     db.prepare("INSERT INTO event_notes (event_id, user_id, text, created_at) VALUES (7, 1, 'Driver showed ID', 1)").run();

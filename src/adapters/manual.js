@@ -15,6 +15,8 @@ export default {
   authenticate(req, ctx) {
     const user = ctx.userFromRequest(req);
     if (!user) throw new DeviceAuthError('login required');
+    // A temporary password must be changed before the account can do anything else.
+    if (user.mustChangePassword) throw new DeviceAuthError('change your temporary password first');
     req.user = user;
     // Any registered lane can be simulated, including a camera's, so a demo can show
     // what that camera would decide without sending a real camera request.

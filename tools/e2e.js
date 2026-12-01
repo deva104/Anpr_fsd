@@ -136,7 +136,7 @@ async function main() {
     JWT_SECRET: randomBytes(32).toString('hex'),
     // The expected results below rely on these, so a personal .env cannot change them
     // (real environment variables win over .env).
-    GATE_OPEN_SECONDS: '1',
+    GATE_OPEN_SECONDS: '2', // the shortest the Settings page allows
     DEBOUNCE_SECONDS: '30',
     CONF_AUTO: '85',
     INGEST_RATE_PER_SECOND: '20',
@@ -335,7 +335,7 @@ async function main() {
     });
 
     await step('every page is served', async () => {
-      for (const page of ['/', '/login.html', '/vehicles.html', '/devices.html', '/history.html', '/audit.html', '/vehicle.html', '/css/style.css', '/js/pages/live.js']) {
+      for (const page of ['/', '/login.html', '/vehicles.html', '/devices.html', '/history.html', '/audit.html', '/vehicle.html', '/users.html', '/account.html', '/settings.html', '/css/style.css', '/js/pages/live.js']) {
         const reply = await fetch(`${base}${page}`);
         check(reply.status === 200, `${page} gave ${reply.status}`);
       }

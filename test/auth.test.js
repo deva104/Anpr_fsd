@@ -9,7 +9,7 @@ test('login sets an httpOnly, SameSite=Strict 12 h session cookie and returns th
   const s = await startTestServer(t);
   const reply = await s.login('admin');
   assert.equal(reply.status, 200);
-  assert.deepEqual(reply.body, { user: { id: USERS.admin, username: 'admin', role: 'admin' } });
+  assert.deepEqual(reply.body, { user: { id: USERS.admin, username: 'admin', role: 'admin', mustChangePassword: false } });
 
   const flags = reply.setCookie.split(';').map((part) => part.trim().toLowerCase());
   assert.match(reply.setCookie, /^token=[\w-]+\.[\w-]+\.[\w-]+;/);
@@ -25,7 +25,7 @@ test('me returns the logged-in user; without a session it is 401', async (t) => 
   const s = await startTestServer(t);
   const { cookie } = await s.login('guard');
   const me = await getJson(`${s.base}/api/auth/me`, { Cookie: cookie });
-  assert.deepEqual(me.body, { user: { id: USERS.guard, username: 'guard', role: 'guard' } });
+  assert.deepEqual(me.body, { user: { id: USERS.guard, username: 'guard', role: 'guard', mustChangePassword: false }, site: { name: 'Gate Console' } });
 
   const anonymous = await getJson(`${s.base}/api/auth/me`);
   assert.equal(anonymous.status, 401);

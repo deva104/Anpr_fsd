@@ -66,21 +66,33 @@ On macOS or Linux use `cp .env.example .env` instead of `Copy-Item`.
 
 ### Settings (`.env`)
 
+Fixed at start-up:
+
 | Name | Default | Meaning |
 |---|---|---|
 | `PORT` | 3000 | HTTP port |
 | `JWT_SECRET` | (random) | signs login cookies; if empty in development, logins reset on restart |
 | `DB_PATH` | `data/gate.db` | SQLite database file |
 | `SNAPSHOT_DIR` | `data/snapshots` | camera images |
-| `DEBOUNCE_SECONDS` | 30 | same device + same plate within this time is one vehicle |
-| `CONF_AUTO` | 85 | a registered plate read below this confidence goes to review |
-| `GATE_OPEN_SECONDS` | 5 | the simulated barrier closes after this |
 | `INGEST_MAX_BYTES` | 5242880 | largest camera request (5 MB) |
 | `INGEST_RATE_PER_SECOND` | 20 | per-device rate limit |
-| `EXIT_POLICY` | `open_all` | exit lanes: `open_all` never traps a car inside; `same_as_entry` uses the entry rules |
-| `VISITOR_MAX_MINUTES` | 240 | a visitor (or unregistered car let in) inside longer raises an overstay alert; set 1 for a demo |
-| `DELIVERY_MAX_MINUTES` | 30 | the same for deliveries |
-| `VISITOR_SLOTS` | 10 | visitor parking slots shown on the Live Gate (0 hides the count) |
+
+Live settings: the `.env` value is only the default. An admin changes each one on the
+**Settings** page; it applies to the next read with no restart, and the audit log records
+the old and new value. A value outside its range stops the server at start-up.
+
+| Name | Default | Range | Meaning |
+|---|---|---|---|
+| `SITE_NAME` | Gate Console | 60 characters | shown in the header of every page |
+| `CONF_AUTO` | 85 | 50-99 | a registered plate read below this confidence goes to review |
+| `DEBOUNCE_SECONDS` | 30 | 0-120 | same device + same plate within this time is one vehicle |
+| `GATE_OPEN_SECONDS` | 5 | 2-30 | the simulated barrier closes after this |
+| `EXIT_POLICY` | `open_all` | or `same_as_entry` | exit lanes: `open_all` never traps a car inside; `same_as_entry` uses the entry rules |
+| `VISITOR_SLOTS` | 10 | 0-10000 | visitor parking slots shown on the Live Gate (0 hides the count) |
+| `VISITOR_MAX_MINUTES` | 240 | 1-10080 | a visitor (or unregistered car let in) inside longer raises an overstay alert; 1 for a demo |
+| `DELIVERY_MAX_MINUTES` | 30 | 1-10080 | the same for deliveries |
+| `EVENT_RETENTION_DAYS` | 90 | 1-3650 | how long reads and visits are kept (used by the purge, Phase 17) |
+| `SNAPSHOT_RETENTION_DAYS` | 30 | 1-3650 | how long camera images are kept (the same purge) |
 
 ---
 

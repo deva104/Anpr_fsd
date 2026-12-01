@@ -3,9 +3,9 @@
 //   - the favicon gets a red dot while N > 0 (drawn on a <canvas>, no image files);
 //   - after "Desktop alerts" is switched on (and the browser allows it), a blocked or review
 //     read raises a system notification, but only while this tab is hidden.
+import { getPref, onPrefChange, setPref } from '../prefs.js';
 import { formatPlate, toast } from '../ui.js';
 
-const ALERTS_KEY = 'gate.desktopAlerts';
 const NOTIFY = { blocked: 'Blocked vehicle', review: 'Review needed' };
 const ICON_SIZE = 32;
 
@@ -34,21 +34,9 @@ function drawIcon(withDot) {
   return canvas.toDataURL('image/png');
 }
 
-function alertsWanted() {
-  try {
-    return localStorage.getItem(ALERTS_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function saveAlertsWanted(on) {
-  try {
-    localStorage.setItem(ALERTS_KEY, on ? '1' : '0');
-  } catch {
-    // Not saved: it still applies until the page is reloaded.
-  }
-}
+// A per-browser preference (prefs.js), also on the Account page.
+const alertsWanted = () => getPref('desktopAlerts');
+const saveAlertsWanted = (on) => setPref('desktopAlerts', on);
 
 /**
  * @param {{ alertsButton: HTMLButtonElement, onNotificationClick: (eventId: number) => void }} options
@@ -90,6 +78,7 @@ export function initBackgroundAwareness({ alertsButton, onNotificationClick }) {
     renderButton();
   });
   renderButton();
+  onPrefChange('desktopAlerts', renderButton);
 
   return {
     /** The "(N)" in the tab title and the favicon dot. */

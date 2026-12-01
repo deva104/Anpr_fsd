@@ -42,6 +42,10 @@ export async function api(path, { method = 'GET', body, redirectOn401 = true } =
   }
 
   if (response.status === 401 && redirectOn401) goToLogin();
+  // Signed in with a temporary password: only the Account page works until it is changed.
+  if (response.status === 403 && data?.code === 'password_change_required' && location.pathname !== '/account.html') {
+    location.assign('/account.html');
+  }
   if (!response.ok) {
     // API routes reply { error }, ingest routes reply { status: 'error', reason }.
     const message = data?.error ?? data?.reason ?? `${response.status} ${response.statusText}`;

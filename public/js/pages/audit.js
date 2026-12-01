@@ -32,6 +32,28 @@ const ACTION_LABEL = {
   'event.note': 'Added note',
   'gate.manual_open': 'Opened gate by hand',
   'alert.ack': 'Acknowledged alert',
+  'auth.password_change': 'Changed own password',
+  'auth.sign_out_everywhere': 'Signed out everywhere',
+  'user.create': 'Added user',
+  'user.deactivate': 'Deactivated user',
+  'user.reactivate': 'Reactivated user',
+  'user.role_change': 'Changed user role',
+  'user.reset_password': 'Reset password',
+  'settings.update': 'Changed settings',
+};
+
+// Setting keys as the Settings page names them.
+const SETTING_LABEL = {
+  siteName: 'Site name',
+  confAuto: 'Auto-approve confidence',
+  debounceSeconds: 'Debounce seconds',
+  gateOpenSeconds: 'Gate open seconds',
+  exitPolicy: 'Exit policy',
+  visitorSlots: 'Visitor slots',
+  visitorMaxMinutes: 'Visitor max minutes',
+  deliveryMaxMinutes: 'Delivery max minutes',
+  eventRetentionDays: 'Event retention days',
+  snapshotRetentionDays: 'Snapshot retention days',
 };
 
 // Pass dates are stored as epoch seconds; show them as days, like the Vehicles page.
@@ -64,6 +86,16 @@ const DESCRIBE = {
   'event.note': (d, entry) => `${d.plate}, event #${entry.entity_id}: "${d.text}"`,
   'gate.manual_open': (d) => `${d.device}: ${d.reason}`,
   'alert.ack': (d) => d.message,
+  'auth.password_change': (d) => `from ${d.ip}; other sessions ended`,
+  'auth.sign_out_everywhere': (d) => `from ${d.ip}; every session ended`,
+  'user.create': (d) => `${d.username} (${d.role}), with a temporary password`,
+  'user.deactivate': (d) => `${d.username}; signed out everywhere`,
+  'user.reactivate': (d) => d.username,
+  'user.role_change': (d) => `${d.username}: ${d.from} -> ${d.to}; signed out everywhere`,
+  'user.reset_password': (d) => `${d.username}: new temporary password; signed out everywhere`,
+  'settings.update': (d) => Object.entries(d.changes ?? {})
+    .map(([key, [before, after]]) => `${SETTING_LABEL[key] ?? key}: ${before} -> ${after}`)
+    .join('; '),
   'events.export': (d) => {
     const filters = Object.entries(d.filters ?? {}).map(([key, value]) => `${key}=${value}`).join(', ');
     return `${d.rows} events${filters ? `, filters: ${filters}` : ', no filters'}`;

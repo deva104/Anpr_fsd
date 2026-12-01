@@ -14,6 +14,7 @@ import { createIngest } from '../src/pipeline/ingest.js';
 import { createOverstayWatch } from '../src/pipeline/overstay.js';
 import { createPresence } from '../src/pipeline/presence.js';
 import { createAlerts } from '../src/alerts.js';
+import { createSettings, defaultsFromConfig } from '../src/settings.js';
 import { createAttemptLimiter, createTokenBucket } from '../src/ratelimit.js';
 import { createHub } from '../src/ws.js';
 import { newDeviceToken, SESSION_COOKIE, signSessionToken } from '../src/auth.js';
@@ -30,6 +31,8 @@ export const PASSWORDS = { admin: 'admin-pass', guard: 'guard-pass', 'old-guard'
  * @param {import('node:test').TestContext} t
  * @param {{ rate?: { capacity: number, refillPerSecond: number }, maxBytes?: number, heartbeatMs?: number,
  *           exportMaxRows?: number, limits?: object, exitPolicy?: string }} [options]
+ *        limits and exitPolicy are the starting live settings; the test can change them
+ *        through PUT /api/settings like an admin would.
  */
 export async function startTestServer(t, {
   rate = { capacity: 1000, refillPerSecond: 1000 },
@@ -73,17 +76,24 @@ export async function startTestServer(t, {
     messages.push({ type, data });
     hub.broadcast(type, data);
   };
+  // Fixed starting values, so a personal .env cannot change what the tests expect.
+  const settings = createSettings({
+    db, now, log,
+    defaults: {
+      ...defaultsFromConfig(), siteName: 'Gate Console', confAuto: 85, debounceSeconds: 30, gateOpenSeconds: 5, exitPolicy, ...limits,
+    },
+  });
   const gate = createGate({ db, broadcast, openMs: 50, now });
   const presence = createPresence({ db });
   const alerts = createAlerts({ db, broadcast, now });
-  const ingest = createIngest({ db, gate, broadcast, now, log, snapshotDir, debounceSeconds: 30, confAuto: 85, presence, alerts, exitPolicy });
+  const ingest = createIngest({ db, gate, broadcast, now, log, snapshotDir, presence, alerts, settings });
   // Not started: tests move the fake clock and call overstay.check() themselves.
-  const overstay = createOverstayWatch({ db, alerts, now, limits });
+  const overstay = createOverstayWatch({ db, alerts, now, settings });
   const ingestLimiter = createTokenBucket(rate);
   const loginLimiter = createAttemptLimiter({ maxAttempts: 5, windowMs: 10 * 60 * 1000, now: () => clock * 1000 });
   const app = createApp({
     db, ingest, gate, ingestLimiter, broadcast, hub, loginLimiter, ingestMaxBytes: maxBytes, snapshotDir, log, now, exportMaxRows,
-    presence, alerts, limits,
+    presence, alerts, settings,
   });
 
   const server = app.listen(0, '127.0.0.1');
@@ -102,7 +112,7 @@ export async function startTestServer(t, {
   });
 
   return {
-    base, db, hub, messages, logs, snapshotDir, overstay,
+    base, db, hub, messages, logs, snapshotDir, overstay, settings,
     wsUrl: `ws://127.0.0.1:${port}/ws`,
     tokens: { camera: tokens.camera.token, disabledCamera: tokens.disabledCamera.token, exitCamera: tokens.exitCamera.token },
     advance(seconds) { clock += seconds; },

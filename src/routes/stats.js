@@ -2,9 +2,9 @@
 // Today's numbers for the Live Gate cards and hourly chart. "Today" is the India-time
 // calendar day of the server clock (received_at): never the browser's or a camera's clock.
 import express from 'express';
-import config from '../config.js';
 import { requireLogin } from '../auth.js';
 import { nowSeconds } from '../db.js';
+import { staticSettings } from '../settings.js';
 import { DAY_SECONDS, istDay, istDayStart } from './query.js';
 
 const HOURS_PER_DAY = 24; // India has no daylight saving, so every day has exactly 24 hours
@@ -13,9 +13,9 @@ const HOURS_PER_DAY = 24; // India has no daylight saving, so every day has exac
  * @param {object} deps
  * @param {import('node:sqlite').DatabaseSync} deps.db
  * @param {() => number} [deps.now]  epoch seconds; tests pass a fake clock
- * @param {{ visitorSlots: number }} [deps.limits]
+ * @param {{ get: (key: string) => any }} [deps.settings]  for the visitor slots
  */
-export function createStatsRouter({ db, now = nowSeconds, limits = { visitorSlots: config.visitorSlots } }) {
+export function createStatsRouter({ db, now = nowSeconds, settings = staticSettings() }) {
   const router = express.Router();
 
   const sql = {
@@ -55,7 +55,7 @@ export function createStatsRouter({ db, now = nowSeconds, limits = { visitorSlot
     const hourly = new Array(HOURS_PER_DAY).fill(0);
     for (const { hour, n } of sql.hourly.all(from, from, to)) hourly[hour] = n;
     // from/to let the page link each card to the History page, and refresh at midnight.
-    const inside = { ...sql.inside.get(), visitorSlots: limits.visitorSlots };
+    const inside = { ...sql.inside.get(), visitorSlots: settings.get('visitorSlots') };
     res.json({ day, from, to, now: time, counts: { ...sql.counts.get(from, to) }, pending: sql.pending.get().n, hourly, inside });
   });
 

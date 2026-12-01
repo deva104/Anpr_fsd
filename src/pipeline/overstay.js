@@ -5,8 +5,8 @@
 //   delivery: deliveryMaxMinutes
 //   residents and staff: no limit
 // The clock is injected, so tests can move time on and call check() directly.
-import config from '../config.js';
 import { nowSeconds } from '../db.js';
+import { staticSettings } from '../settings.js';
 import { istDateTime } from '../routes/query.js';
 import { ALERT_TYPES } from '../alerts.js';
 
@@ -36,18 +36,21 @@ export function overstayLimit(stay, { visitorMaxMinutes, deliveryMaxMinutes }) {
   return { at: byTime, why: 'time', limit: visitorMaxMinutes * 60 };
 }
 
+/** The two overstay limits, as they are set right now. */
+export const limitsFrom = (settings) => ({
+  visitorMaxMinutes: settings.get('visitorMaxMinutes'),
+  deliveryMaxMinutes: settings.get('deliveryMaxMinutes'),
+});
+
 /**
  * @param {object} deps
  * @param {import('node:sqlite').DatabaseSync} deps.db
  * @param {ReturnType<import('../alerts.js').createAlerts>} deps.alerts
  * @param {() => number} [deps.now]
- * @param {{ visitorMaxMinutes: number, deliveryMaxMinutes: number }} [deps.limits]
+ * @param {{ get: (key: string) => any }} [deps.settings]  live settings: the limits are read on every check
  * @param {number} [deps.intervalMs]
  */
-export function createOverstayWatch({
-  db, alerts, now = nowSeconds, intervalMs = 60_000,
-  limits = { visitorMaxMinutes: config.visitorMaxMinutes, deliveryMaxMinutes: config.deliveryMaxMinutes },
-}) {
+export function createOverstayWatch({ db, alerts, now = nowSeconds, intervalMs = 60_000, settings = staticSettings() }) {
   const inside = db.prepare(`
     SELECT p.plate, p.entered_event_id, p.entered_at, v.category, v.valid_until
     FROM presence p LEFT JOIN vehicles v ON v.id = p.vehicle_id`);
@@ -57,6 +60,7 @@ export function createOverstayWatch({
   function check() {
     const time = now();
     const raised = [];
+    const limits = limitsFrom(settings);
     for (const stay of inside.all()) {
       const limit = overstayLimit(stay, limits);
       if (!limit || time < limit.at) continue;

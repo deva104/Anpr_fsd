@@ -14,10 +14,12 @@ export function gateActionFor(decision) {
  * @param {object} deps
  * @param {import('node:sqlite').DatabaseSync} deps.db
  * @param {(type: string, data: object) => void} [deps.broadcast]  sends to every browser
- * @param {number} [deps.openMs]  how long the barrier stays open
+ * @param {number | (() => number)} [deps.openMs]  how long the barrier stays open; a function is
+ *        asked on every open (the server passes the live "Gate open seconds" setting)
  * @param {() => number} [deps.now]  clock in epoch seconds (tests pass a fake one)
  */
 export function createGate({ db, broadcast = () => {}, openMs = config.gateOpenSeconds * 1000, now = nowSeconds }) {
+  const openFor = typeof openMs === 'function' ? openMs : () => openMs;
   const insertCommand = db.prepare(`
     INSERT INTO gate_commands (event_id, device_id, action, trigger, user_id, reason, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)`);
@@ -39,7 +41,7 @@ export function createGate({ db, broadcast = () => {}, openMs = config.gateOpenS
     // A second car while the barrier is still up restarts the countdown.
     const current = barriers.get(deviceId);
     if (current?.timer) clearTimeout(current.timer);
-    const timer = setTimeout(() => setBarrier(deviceId, 'closed', null, null), openMs);
+    const timer = setTimeout(() => setBarrier(deviceId, 'closed', null, null), openFor());
     timer.unref(); // a pending close must not keep the process (or a test run) alive
     setBarrier(deviceId, 'open', eventId, timer);
   }

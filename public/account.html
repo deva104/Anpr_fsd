@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Account · Gate Console</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/pages/account.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <a class="brand" href="/">Gate Console</a>
+    <nav aria-label="Main">
+      <ul>
+        <li><a href="/">Live Gate</a></li>
+        <li><a href="/vehicles.html">Vehicles</a></li>
+        <li><a href="/devices.html">Devices</a></li>
+        <li><a href="/history.html">History</a></li>
+        <li><a href="/users.html" data-admin-only>Users</a></li>
+        <li><a href="/settings.html" data-admin-only>Settings</a></li>
+        <li><a href="/audit.html" data-admin-only>Audit log</a></li>
+      </ul>
+    </nav>
+    <form class="global-search" role="search" aria-label="Find a plate" action="/vehicle.html" novalidate autocomplete="off">
+      <label for="global-q" class="visually-hidden">Find a plate</label>
+      <input id="global-q" name="plate" type="search" maxlength="20" spellcheck="false" autocapitalize="characters"
+             placeholder="Find a plate" aria-describedby="global-q-error">
+      <button type="submit">Find</button>
+      <span class="field-error" id="global-q-error"></span>
+    </form>
+    <div class="user-box">
+      <a href="/account.html" data-user>Account</a>
+      <button type="button" data-logout>Log out</button>
+    </div>
+    <div class="global-results" id="global-results" aria-live="polite"></div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <h1 class="page-title">Your account</h1>
+    <p class="once-warning" id="forced" hidden>
+      You signed in with a temporary password. Choose your own password below; the rest of
+      Gate Console opens once you have.
+    </p>
+
+    <div class="account-grid">
+      <section class="panel" aria-labelledby="password-title">
+        <h2 id="password-title">Change password</h2>
+        <form id="password-form" class="password-form" novalidate>
+          <div class="field">
+            <label for="current-password" id="current-label">Current password</label>
+            <div class="password-row">
+              <input id="current-password" name="currentPassword" type="password" required maxlength="128"
+                     autocomplete="current-password" spellcheck="false" aria-describedby="current-password-error">
+              <button type="button" class="show-password" aria-controls="current-password" aria-pressed="false">Show</button>
+            </div>
+            <span class="field-error" id="current-password-error"></span>
+          </div>
+          <div class="field">
+            <label for="new-password">New password</label>
+            <div class="password-row">
+              <input id="new-password" name="newPassword" type="password" required minlength="10" maxlength="128"
+                     autocomplete="new-password" spellcheck="false" aria-describedby="new-rules-title new-password-error">
+              <button type="button" class="show-password" aria-controls="new-password" aria-pressed="false">Show</button>
+            </div>
+            <span class="field-error" id="new-password-error"></span>
+          </div>
+          <div class="field">
+            <label for="confirm-password">New password again</label>
+            <div class="password-row">
+              <input id="confirm-password" name="confirmPassword" type="password" required maxlength="128"
+                     autocomplete="new-password" spellcheck="false" aria-describedby="confirm-password-error">
+              <button type="button" class="show-password" aria-controls="confirm-password" aria-pressed="false">Show</button>
+            </div>
+            <span class="field-error" id="confirm-password-error"></span>
+          </div>
+          <div class="rules">
+            <p class="small" id="new-rules-title">The new password needs to be: at least 10 characters, without your username, different from the current one, and typed the same twice.</p>
+            <ul class="checklist" id="new-rules" aria-label="Password rules, as typed so far"></ul>
+          </div>
+          <p class="muted small">Changing it signs you out on every other computer and phone; this browser stays signed in.</p>
+          <div class="actions">
+            <button type="submit" class="primary" id="password-save">Change password</button>
+          </div>
+        </form>
+        <p class="small" id="password-status" role="status"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="logins-title">
+        <h2 id="logins-title">Recent sign-ins</h2>
+        <p class="muted small">Your last 10, failed attempts included. If one was not you, change your password.</p>
+        <div class="table-wrap">
+          <table class="logins-table" id="logins-table" aria-busy="true">
+            <caption class="visually-hidden">Your recent sign-ins, newest first</caption>
+            <thead>
+              <tr>
+                <th scope="col">Time</th>
+                <th scope="col">Result</th>
+                <th scope="col">From</th>
+              </tr>
+            </thead>
+            <tbody id="logins-body"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="logins-empty" hidden>No sign-ins recorded yet. They appear here from your next sign-in.</p>
+      </section>
+
+      <section class="panel" aria-labelledby="everywhere-title">
+        <h2 id="everywhere-title">Sign out everywhere</h2>
+        <p class="small">
+          Ends every session of your account at once: this browser, other computers and phones.
+          Use it after signing in on a shared computer, or if a phone is lost. Log out (at the top)
+          signs out this browser only.
+        </p>
+        <button type="button" class="danger" id="sign-out-everywhere">Sign out everywhere</button>
+      </section>
+
+      <section class="panel" aria-labelledby="prefs-title">
+        <h2 id="prefs-title">This browser</h2>
+        <p class="muted small">
+          Saved in this browser only, for whoever uses it, and used by the Live Gate page.
+          The same switches are on that page too.
+        </p>
+        <fieldset class="prefs" id="prefs">
+          <legend>Live Gate</legend>
+          <label for="pref-alarm" class="check"><input type="checkbox" id="pref-alarm" name="alarm"> Alarm sound when a blocked vehicle arrives</label>
+          <label for="pref-shortcuts" class="check"><input type="checkbox" id="pref-shortcuts" name="shortcuts"> Keyboard shortcuts (J, K, A, D and the others)</label>
+          <label for="pref-announce" class="check"><input type="checkbox" id="pref-announce" name="announce"> Screen-reader announcements of reads that need a guard</label>
+          <label for="pref-desktop" class="check"><input type="checkbox" id="pref-desktop" name="desktopAlerts"> Desktop alerts while Live Gate is in the background</label>
+        </fieldset>
+        <p class="small" id="prefs-status" role="status"></p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <p>Gate Console</p>
+    <ul aria-label="About">
+      <!-- The privacy notice arrives in Phase 17; hidden until then. -->
+      <li hidden><a href="/privacy.html">Privacy notice</a></li>
+      <li><a href="/#shortcuts">Keyboard shortcuts</a></li>
+    </ul>
+  </footer>
+</body>
+</html>

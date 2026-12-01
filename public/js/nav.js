@@ -1,6 +1,7 @@
-// The page shell: who is logged in, the current page marked (aria-current="page"),
-// admin-only links hidden for guards, the logout button, the sticky header's height, and the
-// header's plate search (every page except login).
+// The page shell: who is logged in (a link to the Account page), the site name, the current
+// page marked (aria-current="page"), admin-only links hidden for guards, the logout button,
+// the sticky header's height, the header's plate search (every page except login), and the
+// detour to the Account page while a temporary password is in use.
 // The shell's markup (skip link, header, nav, main, footer) is written in each HTML page,
 // so it works before any script runs; frontend-rules.test.js checks every page has it.
 import { api } from './api.js';
@@ -8,6 +9,12 @@ import { normalizePlate } from './plates.js';
 import { el, formatTime, plateBox, profileUrl, showErrors } from './ui.js';
 
 const samePage = (a, b) => a.replace(/\/index\.html$/, '/') === b.replace(/\/index\.html$/, '/');
+
+/** The site name in the header (Settings page). Pages call it again on settings:updated. */
+export function setSiteName(name) {
+  const brand = document.querySelector('.site-header .brand');
+  if (brand && typeof name === 'string' && name.trim()) brand.textContent = name;
+}
 
 /**
  * Keep --header-height equal to the sticky header's height. The stylesheet uses it for
@@ -76,7 +83,7 @@ function initGlobalSearch(header) {
 }
 
 function markCurrentPage(header) {
-  for (const link of header.querySelectorAll('nav a')) {
+  for (const link of header.querySelectorAll('nav a, .user-box a')) {
     if (samePage(new URL(link.href).pathname, location.pathname)) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
@@ -92,8 +99,9 @@ export async function initNav({ optional = false } = {}) {
   markCurrentPage(header);
 
   let user = null;
+  let site = null;
   try {
-    ({ user } = await api('/api/auth/me', { redirectOn401: !optional }));
+    ({ user, site } = await api('/api/auth/me', { redirectOn401: !optional }));
   } catch (err) {
     if (optional && err.status === 401) {
       header.querySelector('.user-box').hidden = true;
@@ -102,13 +110,25 @@ export async function initNav({ optional = false } = {}) {
     throw err;
   }
 
+  // A temporary password (a new account, or one an admin reset) must be changed first. The
+  // server refuses everything else anyway (403); this saves a page full of errors. The page's
+  // own code waits here for good, so it never starts.
+  if (user.mustChangePassword && location.pathname !== '/account.html') {
+    location.replace('/account.html');
+    return new Promise(() => {});
+  }
+
+  setSiteName(site?.name);
   initGlobalSearch(header);
   for (const link of header.querySelectorAll('nav a')) {
     // Hiding is for tidiness only; the server refuses admin routes to guards (403) anyway.
     if ('adminOnly' in link.dataset && user.role !== 'admin') link.closest('li').hidden = true;
   }
 
-  header.querySelector('[data-user]').textContent = `${user.username} (${user.role})`;
+  // The name is the link to the Account page; the hidden words say where it goes.
+  header.querySelector('[data-user]').replaceChildren(
+    `${user.username} (${user.role})`,
+    el('span', { className: 'visually-hidden' }, ', your account'));
   header.querySelector('[data-logout]').addEventListener('click', async () => {
     try {
       await api('/api/auth/logout', { method: 'POST' });

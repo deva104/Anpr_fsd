@@ -5,8 +5,9 @@
 // everything is loaded again, because messages sent while offline are not replayed.
 import { api } from '../api.js';
 import { connectLive } from '../ws.js';
-import { initNav } from '../nav.js';
+import { initNav, setSiteName } from '../nav.js';
 import { createAlarm } from '../alarm.js';
+import { getPref, onPrefChange, setPref } from '../prefs.js';
 import {
   DECISION_LABEL, announce, badge, confirmDialog, debounce, deviceStatus, el, formatPlate, plateBox, plateLink,
   replaceKeepingFocus, setBusy, setClockOffset, showErrors, timeEl, toast,
@@ -286,8 +287,10 @@ function renderLatest() {
     ? el('div', { className: 'snapshots' }, images)
     : el('p', { className: 'no-image' }, event.source_user_id !== null ? 'No image (manual entry)' : 'No image (the camera sent none)');
 
-  // An admin can register the plate straight from a read the gate did not know.
-  const register = state.isAdmin && CAN_REGISTER.has(event.decision)
+  // An admin can register the plate straight from a read the gate did not know. Not for a
+  // low-confidence read of a plate that is registered already (review, but nothing to add).
+  const registered = event.vehicle_plate === event.plate;
+  const register = state.isAdmin && CAN_REGISTER.has(event.decision) && !registered
     ? el('p', { className: 'latest-actions' }, el('button', {
       type: 'button',
       onclick: () => vehicleForm.open(null, { plate: event.plate }),
@@ -384,19 +387,12 @@ function renderMute() {
 /* ---------- Screen-reader announcements ---------- */
 
 // Only reads a guard must act on are announced, at most one every 2 s; a burst becomes the
-// newest read plus "N more need attention". The toggle is saved for this browser.
-const ANNOUNCE_KEY = 'gate.announce';
+// newest read plus "N more need attention". The toggle is saved for this browser (prefs.js).
 const ANNOUNCE_GAP_MS = 2000;
 const ANNOUNCED = new Set(['blocked', 'review', 'unknown']);
 const announcer = { lastAt: 0, pending: null, skipped: 0, timer: null };
 
-function announcementsOn() {
-  try {
-    return localStorage.getItem(ANNOUNCE_KEY) !== '0';
-  } catch {
-    return true; // storage blocked: keep the default
-  }
-}
+const announcementsOn = () => getPref('announce');
 
 function renderAnnounce() {
   view.announce.setAttribute('aria-pressed', String(announcementsOn()));
@@ -442,11 +438,7 @@ function announceRead(event) {
 
 view.announce.addEventListener('click', () => {
   const on = !announcementsOn();
-  try {
-    localStorage.setItem(ANNOUNCE_KEY, on ? '1' : '0');
-  } catch {
-    // Not saved: it still applies until the page is reloaded.
-  }
+  setPref('announce', on);
   renderAnnounce();
   toast(on ? 'Screen-reader announcements on.' : 'Screen-reader announcements off.');
 });
@@ -709,6 +701,13 @@ function listen(live) {
 
   // Sent for heartbeats and whenever an admin adds or changes a device, always with the
   // whole device, so a lane added on the Devices page appears here at once.
+  // An admin saved settings: the header name, and the visitor slots and overstay limits
+  // behind the stat cards and the Inside now panel.
+  live.on('settings:updated', ({ values }) => {
+    setSiteName(values.siteName);
+    todayStats.refreshSoon();
+    inside.refreshSoon();
+  });
   live.on('device:status', (device) => {
     const before = state.devices.get(device.id);
     state.devices.set(device.id, { ...before, ...device });
@@ -777,6 +776,9 @@ async function start() {
   });
   renderMute();
   renderAnnounce();
+  // Changed on the Account page in another tab: show it here too.
+  onPrefChange('alarm', renderMute);
+  onPrefChange('announce', renderAnnounce);
   renderAll();
   loadAll().catch((err) => toast(`Could not load the gate data: ${err.message}`, { kind: 'error' }));
   todayStats.refresh();

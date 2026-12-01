@@ -2,11 +2,11 @@
 // GET /api/alerts?all=   (logged in)  open alerts (or, with all=1, the latest 50)
 // PATCH /api/alerts/:id/ack (logged in) a guard has handled it; audited, broadcast
 import express from 'express';
-import config from '../config.js';
 import { requireLogin } from '../auth.js';
 import { AUDIT } from '../audit.js';
 import { nowSeconds } from '../db.js';
-import { overstayLimit, stayCategory } from '../pipeline/overstay.js';
+import { limitsFrom, overstayLimit, stayCategory } from '../pipeline/overstay.js';
+import { staticSettings } from '../settings.js';
 import { queryInt } from './query.js';
 
 const RECENT_ALERTS = 50;
@@ -17,12 +17,9 @@ const RECENT_ALERTS = 50;
  * @param {ReturnType<import('../alerts.js').createAlerts>} deps.alerts
  * @param {{ write: Function }} deps.audit
  * @param {() => number} [deps.now]
- * @param {{ visitorMaxMinutes: number, deliveryMaxMinutes: number, visitorSlots: number }} [deps.limits]
+ * @param {{ get: (key: string) => any }} [deps.settings]  live limits and visitor slots
  */
-export function createPresenceRouter({
-  db, alerts, audit, now = nowSeconds,
-  limits = { visitorMaxMinutes: config.visitorMaxMinutes, deliveryMaxMinutes: config.deliveryMaxMinutes, visitorSlots: config.visitorSlots },
-}) {
+export function createPresenceRouter({ db, alerts, audit, now = nowSeconds, settings = staticSettings() }) {
   const router = express.Router();
   const inside = db.prepare(`
     SELECT p.plate, p.vehicle_id, p.entered_event_id, p.entered_at, d.name AS device_name,
@@ -34,6 +31,7 @@ export function createPresenceRouter({
 
   router.get('/presence', requireLogin, (req, res) => {
     const time = now();
+    const limits = limitsFrom(settings);
     const items = inside.all().map((row) => {
       const limit = overstayLimit(row, limits);
       return {
@@ -45,7 +43,7 @@ export function createPresenceRouter({
       };
     });
     const visitors = items.filter((item) => item.stay_category === 'visitor').length;
-    res.json({ now: time, items, summary: { total: items.length, visitors, visitorSlots: limits.visitorSlots } });
+    res.json({ now: time, items, summary: { total: items.length, visitors, visitorSlots: settings.get('visitorSlots') } });
   });
 
   router.get('/alerts', requireLogin, (req, res) => {

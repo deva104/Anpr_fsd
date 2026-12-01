@@ -145,11 +145,34 @@ CREATE TABLE alerts (
 CREATE INDEX idx_alerts_open ON alerts (ack_at, created_at);
 `;
 
+const MIGRATION_4 = `
+-- Phase 14: sessions that can be revoked, forced password changes, and live settings.
+-- Every session token carries the token_version it was issued with; raising the number
+-- ends every session of that user at once (password change or reset, deactivation, role
+-- change, "Sign out everywhere").
+ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0;
+-- Set for a new user and after an admin's reset: the temporary password must be replaced
+-- before anything else.
+ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0, 1));
+
+-- Values an admin saved on the Settings page; a missing key uses its .env default.
+CREATE TABLE settings (
+  key         TEXT    PRIMARY KEY,
+  value       TEXT    NOT NULL,
+  updated_by  INTEGER REFERENCES users(id),
+  updated_at  INTEGER NOT NULL
+);
+
+-- A user's last login (Users page) and recent sign-ins (Account page) come from the audit log.
+CREATE INDEX idx_audit_user_action ON audit_log (user_id, action, created_at);
+`;
+
 /** Every migration, in order. version is the user_version the database has afterwards. */
 export const MIGRATIONS = Object.freeze([
   { version: 1, name: 'schema of phases 1-10', sql: SCHEMA_V1 },
   { version: 2, name: 'gate_commands.reason, event_notes', sql: MIGRATION_2 },
   { version: 3, name: 'presence, visits, alerts', sql: MIGRATION_3 },
+  { version: 4, name: 'users.token_version, users.must_change_password, settings', sql: MIGRATION_4 },
 ]);
 export const SCHEMA_VERSION = MIGRATIONS.at(-1).version;
 

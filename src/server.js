@@ -8,27 +8,35 @@ import { createIngest } from './pipeline/ingest.js';
 import { createOverstayWatch } from './pipeline/overstay.js';
 import { createPresence } from './pipeline/presence.js';
 import { createAlerts } from './alerts.js';
+import { createSettings } from './settings.js';
 import { createTokenBucket } from './ratelimit.js';
 import { createHub } from './ws.js';
 
 const db = getDb();
 mkdirSync(config.snapshotDir, { recursive: true });
 
+// The live settings (.env values as defaults, Settings page values on top). One object is
+// shared by everything that reads them, so a saved change applies everywhere at once.
+const settings = createSettings({ db });
 // The hub exists before the HTTP server, because the gate and pipeline need broadcast().
 const hub = createHub({ db });
-const gate = createGate({ db, broadcast: hub.broadcast });
+const gate = createGate({ db, broadcast: hub.broadcast, openMs: () => settings.get('gateOpenSeconds') * 1000 });
 const presence = createPresence({ db });
 const alerts = createAlerts({ db, broadcast: hub.broadcast });
-const ingest = createIngest({ db, gate, broadcast: hub.broadcast, presence, alerts });
+const ingest = createIngest({ db, gate, broadcast: hub.broadcast, presence, alerts, settings });
 // Every 60 s: who has been inside too long (visitor and delivery limits, ended passes).
-const overstay = createOverstayWatch({ db, alerts });
+const overstay = createOverstayWatch({ db, alerts, settings });
 overstay.start();
 const ingestLimiter = createTokenBucket({
   capacity: config.ingestRatePerSecond,
   refillPerSecond: config.ingestRatePerSecond,
 });
 
-const app = createApp({ db, ingest, gate, ingestLimiter, broadcast: hub.broadcast, hub, presence, alerts });
+const app = createApp({
+  db, ingest, gate, ingestLimiter, broadcast: hub.broadcast, hub, presence, alerts, settings,
+  // New limits apply now, not at the next minute's check.
+  onSettingsSaved: () => overstay.check(),
+});
 
 const server = app.listen(config.port, () => {
   console.log(`Gate Console listening on http://localhost:${config.port}`);

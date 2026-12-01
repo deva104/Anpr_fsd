@@ -18,9 +18,12 @@ export function verifyPassword(plain, hash) {
   return bcrypt.compare(plain, hash);
 }
 
-/** A signed session token for a user who has just logged in. */
+/**
+ * A signed session token for a user who has just logged in. tv is the user's token_version:
+ * raising it in the database ends every session signed with an older one (see verifySession).
+ */
 export function signSessionToken(user) {
-  return jwt.sign({ sub: String(user.id), role: user.role }, config.jwtSecret, {
+  return jwt.sign({ sub: String(user.id), role: user.role, tv: user.token_version ?? 0 }, config.jwtSecret, {
     algorithm: 'HS256',
     expiresIn: `${SESSION_HOURS}h`,
   });
@@ -40,7 +43,10 @@ export function sessionCookieOptions(req) {
 /**
  * Check a session token and load its user. Returns { user, expiresAt } or null.
  * The user is read fresh from the database every time, so deactivating an account or
- * changing its role takes effect immediately instead of when the 12 h token runs out.
+ * changing its role takes effect immediately instead of when the 12 h token runs out, and a
+ * token whose version (tv) is older than the user's token_version is refused: that is how a
+ * password change, a reset or "Sign out everywhere" ends sessions on other devices.
+ * user.mustChangePassword: signed in with a temporary password (only the Account page works).
  */
 export function verifySession(token, db) {
   if (typeof token !== 'string' || token === '') return null;
@@ -53,8 +59,17 @@ export function verifySession(token, db) {
   }
   const id = Number(payload.sub);
   if (!Number.isInteger(id)) return null;
-  const user = db.prepare('SELECT id, username, role FROM users WHERE id = ? AND active = 1').get(id);
-  return user ? { user: { ...user }, expiresAt: payload.exp } : null;
+  const row = db.prepare(`SELECT id, username, role, token_version, must_change_password
+                          FROM users WHERE id = ? AND active = 1`).get(id);
+  // Tokens from before Phase 14 have no tv; they count as version 0.
+  if (!row || (payload.tv ?? 0) !== row.token_version) return null;
+  const user = { id: row.id, username: row.username, role: row.role, mustChangePassword: row.must_change_password === 1 };
+  return { user, expiresAt: payload.exp };
+}
+
+/** End every session of a user, everywhere (their tokens no longer match). */
+export function revokeSessions(db, userId) {
+  db.prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(userId);
 }
 
 /** The logged-in user for an Express request (needs cookie-parser), or null. */
@@ -84,8 +99,26 @@ export function parseCookies(header) {
   return cookies;
 }
 
-/** Route guard: 401 unless logged in. Sets req.user. */
+/** Reply code that tells the browser to go to the Account page and change the password. */
+export const PASSWORD_CHANGE_REQUIRED = 'password_change_required';
+
+/**
+ * Route guard: 401 unless logged in. Sets req.user. A user still on a temporary password
+ * gets 403 here, so it is not enough to hide the other pages: only the routes that use
+ * requireSession (the Account page's) work until the password is changed.
+ */
 export function requireLogin(req, res, next) {
+  const user = userFromRequest(req, req.app.locals.db);
+  if (!user) return res.status(401).json({ error: 'login required' });
+  if (user.mustChangePassword) {
+    return res.status(403).json({ error: 'change your temporary password first', code: PASSWORD_CHANGE_REQUIRED });
+  }
+  req.user = user;
+  next();
+}
+
+/** Like requireLogin, but also lets in a user who must still change a temporary password. */
+export function requireSession(req, res, next) {
   const user = userFromRequest(req, req.app.locals.db);
   if (!user) return res.status(401).json({ error: 'login required' });
   req.user = user;

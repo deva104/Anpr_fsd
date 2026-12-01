@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Users · Gate Console</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/pages/users.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <a class="brand" href="/">Gate Console</a>
+    <nav aria-label="Main">
+      <ul>
+        <li><a href="/">Live Gate</a></li>
+        <li><a href="/vehicles.html">Vehicles</a></li>
+        <li><a href="/devices.html">Devices</a></li>
+        <li><a href="/history.html">History</a></li>
+        <li><a href="/users.html" data-admin-only>Users</a></li>
+        <li><a href="/settings.html" data-admin-only>Settings</a></li>
+        <li><a href="/audit.html" data-admin-only>Audit log</a></li>
+      </ul>
+    </nav>
+    <form class="global-search" role="search" aria-label="Find a plate" action="/vehicle.html" novalidate autocomplete="off">
+      <label for="global-q" class="visually-hidden">Find a plate</label>
+      <input id="global-q" name="plate" type="search" maxlength="20" spellcheck="false" autocapitalize="characters"
+             placeholder="Find a plate" aria-describedby="global-q-error">
+      <button type="submit">Find</button>
+      <span class="field-error" id="global-q-error"></span>
+    </form>
+    <div class="user-box">
+      <a href="/account.html" data-user>Account</a>
+      <button type="button" data-logout>Log out</button>
+    </div>
+    <div class="global-results" id="global-results" aria-live="polite"></div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section class="panel" aria-labelledby="users-title">
+      <div class="panel-head">
+        <h1 id="users-title">Users</h1>
+        <button type="button" class="primary" id="add-user">Add user</button>
+      </div>
+      <p class="muted small">
+        Guards work the gate. Admins can also change vehicles, devices, users and settings.
+        A new user, or one whose password you reset, signs in with a temporary password and must
+        choose their own before they can do anything else.
+      </p>
+      <p class="small" id="users-status" role="status"></p>
+
+      <div class="table-wrap">
+        <table class="users-table" id="users-table" aria-busy="true">
+          <caption class="visually-hidden">User accounts, active users first</caption>
+          <thead>
+            <tr>
+              <th scope="col">Username</th>
+              <th scope="col">Role</th>
+              <th scope="col">Status</th>
+              <th scope="col">Last login</th>
+              <th scope="col"><span class="visually-hidden">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody id="users-body"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="users-empty" hidden>No users to show. Add one with "Add user".</p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>Gate Console</p>
+    <ul aria-label="About">
+      <!-- The privacy notice arrives in Phase 17; hidden until then. -->
+      <li hidden><a href="/privacy.html">Privacy notice</a></li>
+      <li><a href="/#shortcuts">Keyboard shortcuts</a></li>
+    </ul>
+  </footer>
+
+  <!-- Add a user: name, role and a temporary password the person replaces at first sign-in. -->
+  <dialog id="user-dialog" class="user-dialog" aria-labelledby="user-dialog-title">
+    <h2 id="user-dialog-title">Add user</h2>
+    <form id="user-form" novalidate autocomplete="off">
+      <div class="field">
+        <label for="u-username">Username</label>
+        <input id="u-username" name="username" required maxlength="32" autocapitalize="none" spellcheck="false"
+               aria-describedby="u-username-hint u-username-error" autofocus>
+        <span class="hint" id="u-username-hint">3 to 32 lowercase letters, digits, dots, dashes or underscores. Used to sign in.</span>
+        <span class="field-error" id="u-username-error"></span>
+      </div>
+      <fieldset class="role-choice">
+        <legend>Role</legend>
+        <label for="u-role-guard" class="check"><input type="radio" id="u-role-guard" name="role" value="guard" checked> Guard
+          <span class="muted small">(works the gate: decisions, notes, lookups)</span></label>
+        <label for="u-role-admin" class="check"><input type="radio" id="u-role-admin" name="role" value="admin"> Admin
+          <span class="muted small">(also vehicles, devices, users, settings and exports)</span></label>
+        <span class="field-error" id="role-error"></span>
+      </fieldset>
+      <div class="field">
+        <label for="u-password">Temporary password</label>
+        <div class="password-row">
+          <input id="u-password" name="password" type="password" required minlength="10" maxlength="128"
+                 autocomplete="new-password" spellcheck="false" aria-describedby="u-password-hint u-password-error">
+          <button type="button" class="show-password" aria-controls="u-password" aria-pressed="false">Show</button>
+        </div>
+        <span class="hint" id="u-password-hint">
+          At least 10 characters, without the username. Give it to the person; they choose their own when they first sign in.
+        </span>
+        <span class="field-error" id="u-password-error"></span>
+      </div>
+      <div class="actions">
+        <button type="button" id="user-cancel">Cancel</button>
+        <button type="submit" class="primary" id="user-save">Add user</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- After a reset: the new temporary password, this one time. -->
+  <dialog id="password-dialog" class="password-dialog" aria-labelledby="password-dialog-title">
+    <h2 id="password-dialog-title">Temporary password</h2>
+    <p id="password-dialog-text"></p>
+    <p class="once-warning">
+      Copy it now and give it to the person. It is shown only this once: the server keeps a
+      one-way hash of it, not the password itself.
+    </p>
+    <div class="copy-row">
+      <label for="temp-password">Temporary password</label>
+      <div class="copy-field">
+        <input id="temp-password" class="mono" readonly spellcheck="false">
+        <button type="button" id="temp-copy">Copy</button>
+      </div>
+    </div>
+    <p class="small" id="temp-copy-status" role="status"></p>
+    <div class="actions">
+      <button type="button" class="primary" id="password-done">Done</button>
+    </div>
+  </dialog>
+</body>
+</html>

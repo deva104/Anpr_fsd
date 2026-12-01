@@ -2,9 +2,9 @@
 // shortcuts): they only act when the cursor is not in a text field or an open dialog, and
 // the switch in the help dialog turns them all off (saved for this browser). The help dialog
 // also opens from the "Keyboard shortcuts" button and from the footer link (/#shortcuts).
+import { getPref, setPref } from '../prefs.js';
 import { toast } from '../ui.js';
 
-const STORAGE_KEY = 'gate.shortcuts';
 const TEXT_INPUT_TYPES = new Set(['text', 'search', 'email', 'tel', 'url', 'password', 'number', 'date', 'time', 'datetime-local', 'month', 'week']);
 
 /** Typing here must never trigger a shortcut: text boxes, lists, editable areas. */
@@ -14,13 +14,8 @@ function isTypingIn(element) {
   return element.tagName === 'INPUT' && TEXT_INPUT_TYPES.has(element.type);
 }
 
-function shortcutsOn() {
-  try {
-    return localStorage.getItem(STORAGE_KEY) !== '0';
-  } catch {
-    return true; // storage blocked: keep the default
-  }
-}
+// Saved for this browser (prefs.js); the Account page has the same switch.
+const shortcutsOn = () => getPref('shortcuts');
 
 /**
  * @param {object} options
@@ -54,11 +49,7 @@ export function initShortcuts({ dialog, switchButton, openers, actions }) {
 
   switchButton.addEventListener('click', () => {
     const on = !shortcutsOn();
-    try {
-      localStorage.setItem(STORAGE_KEY, on ? '1' : '0');
-    } catch {
-      // Not saved: it still applies until the page is reloaded.
-    }
+    setPref('shortcuts', on);
     renderSwitch();
     toast(on ? 'Keyboard shortcuts on.' : 'Keyboard shortcuts off. Use the buttons, or turn them on again here.');
   });

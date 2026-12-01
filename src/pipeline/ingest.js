@@ -15,6 +15,7 @@ import { decide } from './decide.js';
 import { applyExitPolicy } from './exit-policy.js';
 import { createPresence, metaWithPresenceNote, REENTRY_NOTE } from './presence.js';
 import { ALERT_TYPES, createAlerts } from '../alerts.js';
+import { staticSettings } from '../settings.js';
 import { DeviceAuthError, ValidationError } from './errors.js';
 import { attachNotes, EVENT_VIEW_SELECT } from './event-view.js';
 
@@ -34,6 +35,11 @@ const IMAGE_KINDS = new Set(['full', 'plate']);
  * @param {(message: string) => void} [deps.log]
  * @param {ReturnType<import('./presence.js').createPresence>} deps.presence   who is inside
  * @param {ReturnType<import('../alerts.js').createAlerts>} deps.alerts        guard alerts
+ * @param {{ get: (key: string) => any }} [deps.settings]  live settings (confAuto, debounceSeconds,
+ *        exitPolicy), read on every call so a change on the Settings page applies to the next read.
+ *        Without it, the three values below (or their .env defaults) are fixed.
+ * @param {number} [deps.debounceSeconds]
+ * @param {number} [deps.confAuto]
  * @param {string} [deps.exitPolicy]                 'open_all' or 'same_as_entry'
  * @returns {(event: object) => { status: 'ok'|'duplicate'|'debounced', eventId: number, decision?: string, reason?: string }}
  */
@@ -44,12 +50,13 @@ export function createIngest({
   now = nowSeconds,
   log = console.warn,
   snapshotDir = config.snapshotDir,
-  debounceSeconds = config.debounceSeconds,
-  confAuto = config.confAuto,
+  debounceSeconds,
+  confAuto,
+  exitPolicy,
+  settings = staticSettings({ debounceSeconds, confAuto, exitPolicy }),
   // Both only wrap the database, so separate instances (the default) behave the same.
   presence = createPresence({ db }),
   alerts = createAlerts({ db, broadcast, now }),
-  exitPolicy = config.exitPolicy,
 }) {
   // Prepared once; the closure keeps them for every call.
   const sql = {
@@ -94,9 +101,9 @@ export function createIngest({
   // know whether the plate's entry was recorded.
   function decideFor(read, at) {
     const vehicles = sql.candidates.all(read.plate.length - 1, read.plate.length + 1);
-    const verdict = decide({ plate: read.plate, confidence: read.confidence, now: at }, vehicles, { confAuto });
+    const verdict = decide({ plate: read.plate, confidence: read.confidence, now: at }, vehicles, { confAuto: settings.get('confAuto') });
     const inside = presence.isInside(read.plate);
-    return { ...applyExitPolicy(verdict, { direction: read.direction, inside, plate: read.plate, policy: exitPolicy }), inside };
+    return { ...applyExitPolicy(verdict, { direction: read.direction, inside, plate: read.plate, policy: settings.get('exitPolicy') }), inside };
   }
 
   /**
@@ -185,8 +192,9 @@ export function createIngest({
       if (duplicate) return { status: 'duplicate', eventId: duplicate.id, decision: duplicate.decision };
     }
 
-    if (debounceSeconds > 0) {                                                      // step 5
-      const recent = sql.latestSamePlate.get(device.id, read.plate, receivedAt - debounceSeconds);
+    const debounceFor = settings.get('debounceSeconds');
+    if (debounceFor > 0) {                                                          // step 5
+      const recent = sql.latestSamePlate.get(device.id, read.plate, receivedAt - debounceFor);
       if (recent) return debounce(recent, read, receivedAt, device.id);
     }
 

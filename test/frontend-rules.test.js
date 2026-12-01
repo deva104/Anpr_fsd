@@ -37,8 +37,12 @@ test('JavaScript is plain ES modules: no frameworks, no remote imports, no JS an
     for (const match of code.matchAll(/^\s*import\s[^'"]*['"]([^'"]+)['"]/gm)) {
       assert.match(match[1], /^\.\.?\//, `${name(file)} imports "${match[1]}" (only relative imports allowed)`);
     }
-    for (const banned of ['requestAnimationFrame', '.animate(', 'jQuery', 'React', 'Vue']) {
+    for (const banned of ['requestAnimationFrame', '.animate(']) {
       assert.equal(code.includes(banned), false, `${name(file)} uses ${banned}`);
+    }
+    // Whole words, so "Reactivated user" is not taken for React.
+    for (const framework of [/\bjQuery\b/, /\bReact\b/, /\bVue\b/]) {
+      assert.equal(framework.test(code), false, `${name(file)} uses ${framework.source}`);
     }
   }
 });
@@ -210,7 +214,38 @@ test('the shortcuts help lists every key and has a switch to turn them off', () 
   const code = read(join(PUBLIC, 'js', 'pages', 'live-shortcuts.js'));
   assert.match(code, /isTypingIn\(event\.target\)/, 'shortcuts are ignored while typing in a field');
   assert.match(code, /dialog\[open\]/, 'shortcuts are ignored while a dialog is open');
-  assert.match(code, /localStorage/, 'the on/off choice is saved');
+  assert.match(code, /setPref\('shortcuts'/, 'the on/off choice is saved');
+});
+
+/* ---------- Per-browser preferences and passwords (Phase 14) ---------- */
+
+test('the four Live Gate preferences live in prefs.js, under their old localStorage keys', () => {
+  const prefs = read(join(PUBLIC, 'js', 'prefs.js'));
+  for (const key of ['gate.alarmMuted', 'gate.shortcuts', 'gate.announce', 'gate.desktopAlerts']) {
+    assert.ok(prefs.includes(`'${key}'`), `prefs.js keeps ${key}`);
+  }
+  // Only prefs.js touches localStorage, so the Account page and Live Gate cannot disagree.
+  for (const file of byType('.js').filter((f) => !f.endsWith('prefs.js'))) {
+    assert.equal(read(file).includes('localStorage'), false, `${name(file)} should use prefs.js`);
+  }
+  const account = read(join(PUBLIC, 'account.html'));
+  for (const pref of ['alarm', 'shortcuts', 'announce', 'desktopAlerts']) {
+    assert.match(account, new RegExp(`type="checkbox"[^>]*name="${pref}"`), `the Account page has a ${pref} switch`);
+  }
+});
+
+test('password boxes: autocomplete set, a Show button for each, and nothing pre-filled', () => {
+  for (const file of pages) {
+    for (const match of read(file).matchAll(/<input\b([^>]*type="password"[^>]*)>/g)) {
+      const attrs = match[1];
+      assert.match(attrs, /autocomplete="(current-password|new-password)"/, `${name(file)}: a password box needs autocomplete`);
+      assert.equal(/\svalue="/.test(attrs), false, `${name(file)}: a password box is never pre-filled`);
+      const id = /\sid="([^"]+)"/.exec(attrs)?.[1];
+      if (!file.endsWith('login.html')) {
+        assert.match(read(file), new RegExp(`class="show-password" aria-controls="${id}" aria-pressed="false"`), `${name(file)}: #${id} needs a Show button`);
+      }
+    }
+  }
 });
 
 /* ---------- Plates link to their profile (Phase 13) ---------- */
