@@ -175,10 +175,17 @@ events(id INTEGER PK, device_id INTEGER NOT NULL REFERENCES devices(id),
 gate_commands(id INTEGER PK, event_id INTEGER REFERENCES events(id), device_id INTEGER NOT NULL,
               action TEXT NOT NULL CHECK(action IN ('open','deny')),
               trigger TEXT NOT NULL CHECK(trigger IN ('auto','guard','manual')),
-              user_id INTEGER, created_at INTEGER NOT NULL)
+              user_id INTEGER, created_at INTEGER NOT NULL,
+              reason TEXT)                                   -- migration 2: why a manual open
 audit_log(id INTEGER PK, user_id INTEGER, action TEXT NOT NULL, entity TEXT, entity_id INTEGER,
           details TEXT, created_at INTEGER NOT NULL)
+event_notes(id INTEGER PK, event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+            user_id INTEGER NOT NULL REFERENCES users(id),
+            text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND 200), created_at INTEGER NOT NULL)
+            -- migration 2
 ```
+- Schema changes go through the numbered `MIGRATIONS` list in `src/db.js`, tracked with
+  `PRAGMA user_version`, each in its own transaction (NEXT-PHASES.md A.1).
 - Device tokens: 32 random bytes, base64url. Store `sha256(token)` + last 4 chars as hint.
   Show the full token **once** (on create / rotate).
 - Plate validation for the vehicle registry only (never reject camera reads with it):
@@ -196,6 +203,8 @@ audit_log(id INTEGER PK, user_id INTEGER, action TEXT NOT NULL, entity TEXT, ent
 | GET | /api/events?plate=&decision=&device=&from=&to=&page=&size= | logged in |
 | GET | /api/events/:id | logged in |
 | PATCH | /api/events/:id/resolve | logged in |
+| POST | /api/events/:id/notes `{text}` (1-200 characters) | logged in |
+| GET | /api/lookup?q= (last digits or whole plate: exact, suffix, near) | logged in |
 | GET | /api/events/export.csv (same filters) | admin |
 | GET | /api/vehicles?q= | logged in |
 | POST, PUT /:id, DELETE /:id | /api/vehicles | admin |
@@ -207,6 +216,8 @@ audit_log(id INTEGER PK, user_id INTEGER, action TEXT NOT NULL, entity TEXT, ent
 | GET | /api/adapters (type + label of registered adapters) | admin |
 | GET | /api/stats/today | logged in |
 | GET | /api/gate/state | logged in |
+| POST | /api/gate/:deviceId/open `{reason, note}` (reason required; note for "other") | logged in |
+| GET | /api/gate/log?limit= | logged in |
 | GET | /api/audit?page= | admin |
 | GET | /snapshots/:file | logged in |
 
@@ -215,7 +226,9 @@ Errors are always JSON `{ "error": "message" }` with a proper status code (400/4
 ### WebSocket (`ws`, path `/ws`)
 - Auth on upgrade from the JWT cookie; reject without a valid cookie.
 - Server -> client messages `{ "type": ..., "data": ... }`:
-  `event:new`, `event:updated`, `event:resolved`, `gate:command`, `gate:state`, `device:status`.
+  `event:new`, `event:updated`, `event:resolved`, `gate:command`, `gate:state`, `device:status`,
+  `event:note` (`{ eventId, note }`, Phase 12). Event data includes `notes: [...]`;
+  `gate:command` data includes `reason` (set for manual opens).
 - Client reconnects with backoff (1s, 2s, 4s, max 10s) and refetches the latest events after
   reconnecting so nothing is missed.
 

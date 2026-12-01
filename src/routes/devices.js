@@ -6,17 +6,42 @@
 //   GET  /api/devices/:id/setup          admin; setup text with a placeholder for the token
 //   GET  /api/adapters                   admin; the input types a device can have
 //   GET  /api/gate/state                 logged in
+//   POST /api/gate/:deviceId/open        logged in (guard or admin); a reason is required
+//   GET  /api/gate/log?limit=            logged in; the latest gate commands, newest first
 // Only a token's sha256 hash and last 4 characters are stored. A lost token cannot be shown
 // again; rotating gives a new one.
 import express from 'express';
 import { newDeviceToken, requireLogin, requireRole } from '../auth.js';
 import { AUDIT } from '../audit.js';
-import { nowSeconds } from '../db.js';
+import { nowSeconds, transaction } from '../db.js';
 import { getAdapter, ingestUrl, listAdapters, publicDevice } from '../adapters/index.js';
 import { badRequest, changesBetween, FieldError, oneOf, requireObject, text } from './fields.js';
 import { queryInt } from './query.js';
 
 export const DIRECTIONS = ['IN', 'OUT'];
+
+// Why a guard opens the barrier by hand. The code is sent; the label is stored and shown.
+export const MANUAL_OPEN_REASONS = Object.freeze({
+  emergency: 'Emergency vehicle',
+  resident_unregistered: 'Resident without registered vehicle',
+  delivery_phone: 'Delivery confirmed by phone',
+  other: 'Other',
+});
+const MANUAL_NOTE_MAX_LENGTH = 200;
+const GATE_LOG_DEFAULT = 20;
+const GATE_LOG_MAX = 100;
+
+/** { reason, note } from the request -> the text stored in gate_commands.reason. */
+function readManualOpen(body) {
+  requireObject(body, 'request');
+  const { reason } = body;
+  if (typeof reason !== 'string' || !Object.hasOwn(MANUAL_OPEN_REASONS, reason)) {
+    throw new FieldError('reason', 'Choose why the gate is being opened.');
+  }
+  const note = text(body.note, 'note', { label: 'Note', max: MANUAL_NOTE_MAX_LENGTH });
+  if (reason === 'other' && !note) throw new FieldError('note', 'Say why the gate is being opened.');
+  return note ? `${MANUAL_OPEN_REASONS[reason]}: ${note}` : MANUAL_OPEN_REASONS[reason];
+}
 const NAME_MAX_LENGTH = 60;
 const EDITABLE = ['name', 'direction', 'enabled'];
 const TOKEN_PLACEHOLDER = '<device token>';
@@ -208,6 +233,47 @@ export function createDevicesRouter({ db, gate, audit, broadcast = () => {}, now
   // browser count "open for N s" with the server's clock instead of its own.
   router.get('/gate/state', requireLogin, (req, res) => {
     res.json({ now: nowSeconds(), barriers: gate.getState() });
+  });
+
+  // POST /api/gate/:deviceId/open: a guard opens a barrier by hand (an ambulance, a resident
+  // in a borrowed car). Never without a reason: it is stored with the command and audited.
+  // A disabled device can still be opened: its camera may be the very thing that is broken.
+  router.post('/gate/:deviceId/open', requireLogin, json, (req, res) => {
+    const id = queryInt(req.params.deviceId, null, 1, Number.MAX_SAFE_INTEGER);
+    const device = id === null ? undefined : sql.byId.get(id);
+    if (!device) return notFound(res);
+    let reason;
+    try {
+      reason = readManualOpen(req.body);
+    } catch (err) {
+      if (err instanceof FieldError) return badRequest(res, err);
+      throw err;
+    }
+    // The audit row and the command are stored together; the command goes last, so its
+    // broadcast (and the barrier) only follow a write that succeeded.
+    const command = transaction(db, () => {
+      audit.write({
+        userId: req.user.id, action: AUDIT.GATE_MANUAL_OPEN, entity: 'device', entityId: device.id,
+        details: { device: device.name, reason },
+      });
+      return gate.command({ deviceId: device.id, action: 'open', trigger: 'manual', userId: req.user.id, reason });
+    });
+    res.status(201).json({ command });
+  });
+
+  // GET /api/gate/log: what the barriers were told to do, and why, newest first.
+  const gateLog = db.prepare(`
+    SELECT g.id, g.event_id, e.plate, g.device_id, d.name AS device_name, g.action, g.trigger,
+           g.reason, g.user_id, u.username, g.created_at
+    FROM gate_commands g
+    JOIN devices d ON d.id = g.device_id
+    LEFT JOIN users u ON u.id = g.user_id
+    LEFT JOIN events e ON e.id = g.event_id
+    ORDER BY g.id DESC LIMIT ?`);
+  router.get('/gate/log', requireLogin, (req, res) => {
+    const limit = queryInt(req.query.limit, GATE_LOG_DEFAULT, 1, GATE_LOG_MAX);
+    if (limit === null) return res.status(400).json({ error: `limit must be 1 to ${GATE_LOG_MAX}` });
+    res.json({ items: gateLog.all(limit).map((row) => ({ ...row })), reasons: MANUAL_OPEN_REASONS });
   });
 
   return router;

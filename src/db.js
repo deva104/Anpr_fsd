@@ -5,9 +5,12 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import config from './config.js';
 
-// CREATE ... IF NOT EXISTS makes startup safe to repeat. It does not alter tables that
-// already exist, so during development delete data/gate.db after changing a table.
-const SCHEMA = `
+// The schema is built by numbered migrations; PRAGMA user_version records how far a database
+// has got. Migration 1 is the schema of phases 1-10. It uses CREATE ... IF NOT EXISTS, so a
+// database made before migrations existed (user_version 0, tables already there) passes
+// through it unchanged and keeps its data. Never edit a migration once it has shipped: add a
+// new one at the end.
+const SCHEMA_V1 = `
 CREATE TABLE IF NOT EXISTS users (
   id            INTEGER PRIMARY KEY,
   username      TEXT    NOT NULL UNIQUE,
@@ -93,6 +96,50 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 `;
 
+const MIGRATION_2 = `
+-- Phase 12: why a guard opened the gate by hand, and guards' notes on events.
+ALTER TABLE gate_commands ADD COLUMN reason TEXT;
+
+CREATE TABLE event_notes (
+  id          INTEGER PRIMARY KEY,
+  event_id    INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  user_id     INTEGER NOT NULL REFERENCES users(id),
+  text        TEXT    NOT NULL CHECK (length(text) BETWEEN 1 AND 200),
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX idx_event_notes_event ON event_notes (event_id, created_at);
+`;
+
+/** Every migration, in order. version is the user_version the database has afterwards. */
+export const MIGRATIONS = Object.freeze([
+  { version: 1, name: 'schema of phases 1-10', sql: SCHEMA_V1 },
+  { version: 2, name: 'gate_commands.reason, event_notes', sql: MIGRATION_2 },
+]);
+export const SCHEMA_VERSION = MIGRATIONS.at(-1).version;
+
+/**
+ * Bring a database up to SCHEMA_VERSION. Each migration runs in its own transaction
+ * together with the user_version bump, so a failure leaves the database at the last
+ * complete version. Returns the versions applied.
+ */
+export function migrate(db) {
+  const current = db.prepare('PRAGMA user_version').get().user_version;
+  if (current > SCHEMA_VERSION) {
+    throw new Error(`the database is at schema version ${current}, newer than this app (${SCHEMA_VERSION})`);
+  }
+  const applied = [];
+  for (const migration of MIGRATIONS) {
+    if (migration.version <= current) continue;
+    transaction(db, () => {
+      db.exec(migration.sql);
+      // A whole number from this file, never input, so it can be written into the statement.
+      db.exec(`PRAGMA user_version = ${Number(migration.version)}`);
+    });
+    applied.push(migration.version);
+  }
+  return applied;
+}
+
 /** Current server time in Unix epoch seconds, the unit every *_at column uses. */
 export function nowSeconds() {
   return Math.floor(Date.now() / 1000);
@@ -111,7 +158,12 @@ export function openDb(file = config.dbPath) {
   db.exec('PRAGMA foreign_keys = ON');
   // Wait briefly instead of failing if the seed script and server write at the same time.
   db.exec('PRAGMA busy_timeout = 5000');
-  db.exec(SCHEMA);
+  try {
+    migrate(db);
+  } catch (err) {
+    db.close(); // do not leave the file open (and locked on Windows) after refusing it
+    throw err;
+  }
   return db;
 }
 

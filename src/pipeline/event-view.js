@@ -15,6 +15,24 @@ JOIN devices d ON d.id = e.device_id
 LEFT JOIN vehicles v ON v.id = e.vehicle_id
 LEFT JOIN users ru ON ru.id = e.resolved_by`;
 
+/**
+ * Add each event's guard notes (oldest first) as event.notes, with one query for all of
+ * them. Returns new objects; the rows passed in are not changed.
+ */
+export function attachNotes(db, events) {
+  if (events.length === 0) return [];
+  const ids = events.map((event) => event.id);
+  const rows = db.prepare(`
+    SELECT n.id, n.event_id, n.text, n.created_at, n.user_id, u.username
+    FROM event_notes n LEFT JOIN users u ON u.id = n.user_id
+    WHERE n.event_id IN (${ids.map(() => '?').join(', ')})
+    ORDER BY n.created_at, n.id`).all(...ids);
+  const byEvent = new Map(ids.map((id) => [id, []]));
+  for (const { event_id: eventId, ...note } of rows) byEvent.get(eventId).push(note);
+  return events.map((event) => ({ ...event, notes: byEvent.get(event.id) }));
+}
+
 export function getEventView(db, id) {
-  return db.prepare(`${EVENT_VIEW_SELECT} WHERE e.id = ?`).get(id) ?? null;
+  const row = db.prepare(`${EVENT_VIEW_SELECT} WHERE e.id = ?`).get(id);
+  return row ? attachNotes(db, [row])[0] : null;
 }

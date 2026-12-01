@@ -19,8 +19,8 @@ export function gateActionFor(decision) {
  */
 export function createGate({ db, broadcast = () => {}, openMs = config.gateOpenSeconds * 1000, now = nowSeconds }) {
   const insertCommand = db.prepare(`
-    INSERT INTO gate_commands (event_id, device_id, action, trigger, user_id, created_at)
-    VALUES (?, ?, ?, ?, ?, ?)`);
+    INSERT INTO gate_commands (event_id, device_id, action, trigger, user_id, reason, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`);
 
   // One barrier per device (lane). Kept in memory only: after a restart every barrier is closed.
   const barriers = new Map(); // deviceId -> { state, since, eventId, timer }
@@ -47,12 +47,13 @@ export function createGate({ db, broadcast = () => {}, openMs = config.gateOpenS
   /**
    * Record and carry out a gate command.
    * @param {{ eventId?: number|null, deviceId: number, action: 'open'|'deny',
-   *           trigger: 'auto'|'guard'|'manual', userId?: number|null }} command
+   *           trigger: 'auto'|'guard'|'manual', userId?: number|null, reason?: string|null }} command
+   *        reason: why a guard opened the gate by hand (trigger 'manual')
    */
-  function command({ eventId = null, deviceId, action, trigger, userId = null }) {
+  function command({ eventId = null, deviceId, action, trigger, userId = null, reason = null }) {
     const createdAt = now();
-    const id = Number(insertCommand.run(eventId, deviceId, action, trigger, userId, createdAt).lastInsertRowid);
-    const record = { id, eventId, deviceId, action, trigger, userId, createdAt };
+    const id = Number(insertCommand.run(eventId, deviceId, action, trigger, userId, reason, createdAt).lastInsertRowid);
+    const record = { id, eventId, deviceId, action, trigger, userId, reason, createdAt };
     broadcast('gate:command', record);
     // "deny" keeps the barrier down; it is recorded so the guard sees the refusal.
     if (action === 'open') open(deviceId, eventId);

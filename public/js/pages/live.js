@@ -1,4 +1,5 @@
-// Live Gate page: gate lanes, latest vehicle, live feed, review queue, alarm and simulator.
+// Live Gate page: gate lanes, latest vehicle (with notes), live feed, review queue, alarm,
+// simulator, vehicle lookup, manual gate open, gate log and keyboard shortcuts.
 // Data is loaded once over HTTP, then kept current by WebSocket messages; after a reconnect
 // everything is loaded again, because messages sent while offline are not replayed.
 import { api } from '../api.js';
@@ -7,24 +8,34 @@ import { initNav } from '../nav.js';
 import { createAlarm } from '../alarm.js';
 import {
   DECISION_LABEL, announce, badge, confirmDialog, debounce, deviceStatus, el, formatPlate, plateBox,
-  replaceKeepingFocus, setBusy, setClockOffset, timeEl, toast,
+  replaceKeepingFocus, setBusy, setClockOffset, showErrors, timeEl, toast,
 } from '../ui.js';
 import { initSimulator } from './live-simulator.js';
 import { initTodayStats } from './live-stats.js';
+import { initShortcuts } from './live-shortcuts.js';
+import { initLookup } from './live-lookup.js';
+import { initManualOpen } from './live-manual-open.js';
+import { initBackgroundAwareness } from './live-background.js';
+import { initGateLog } from './live-gatelog.js';
+import { createVehicleForm } from './vehicle-form.js';
 
 const FEED_SIZE = 25;
 const QUEUE_SIZE = 50;
 const NEEDS_GUARD = new Set(['review', 'unknown', 'expired']);
+const WAITING_LONG_SECONDS = 60;
+// The admin can register the plate of a read the gate did not know (or nearly knew).
+const CAN_REGISTER = new Set(['unknown', 'review']);
 
 const state = {
   events: new Map(),   // id -> event, for everything currently on screen
   feed: [],            // event ids, newest first
-  queue: [],           // ids of events awaiting a guard, newest first
+  queue: [],           // ids of events awaiting a guard, longest wait first
   queueTotal: 0,       // the queue can be longer than what is listed
   devices: new Map(),  // id -> device
   barriers: new Map(), // device id -> { state, since, eventId }
   shownId: null,       // event in the "Latest vehicle" panel
   clockOffset: 0,      // server clock minus browser clock, in seconds
+  isAdmin: false,
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -36,9 +47,14 @@ const view = {
   queue: $('#queue'),
   queueEmpty: $('#queue-empty'),
   queueCount: $('#review-count'),
+  queueMore: $('#queue-more'),
   mute: $('#mute'),
   announce: $('#announce'),
   feedTable: $('#feed-table'),
+  notes: $('#notes'),
+  notesList: $('#notes-list'),
+  notesEmpty: $('#notes-empty'),
+  noteForm: $('#note-form'),
 };
 
 const alarm = createAlarm();
@@ -49,6 +65,7 @@ const byNewest = (a, b) => {
   const y = state.events.get(b);
   return y.received_at - x.received_at || y.id - x.id;
 };
+const byOldest = (a, b) => -byNewest(a, b);
 const unique = (ids) => [...new Set(ids)];
 
 /* ---------- State changes ---------- */
@@ -72,23 +89,26 @@ function applyEvent(event, { isNew = false, justResolved = false } = {}) {
   const pendingNow = isPending(event);
   if (pendingNow && !wasPending) state.queueTotal += 1;
   if (!pendingNow && wasPending) state.queueTotal = Math.max(0, state.queueTotal - 1);
+  // Longest wait first: a new read joins the end, if the 50 shown have room for it.
   state.queue = pendingNow
-    ? unique([event.id, ...state.queue]).sort(byNewest).slice(0, QUEUE_SIZE)
+    ? unique([...state.queue, event.id]).sort(byOldest).slice(0, QUEUE_SIZE)
     : state.queue.filter((id) => id !== event.id);
 
   forgetUnused();
 }
 
+const QUEUE_URL = `/api/events?pending=1&order=oldest&size=${QUEUE_SIZE}`;
+
 /**
- * After items leave the queue, show the next waiting ones (only the newest 50 are loaded).
- * Events this tab already holds are kept as they are: they may be newer than the reply.
+ * After items leave the queue, show the next waiting ones (only the 50 longest-waiting are
+ * loaded). Events this tab already holds are kept as they are: they may be newer than the reply.
  */
 async function refillQueue() {
-  const queue = await api(`/api/events?pending=1&size=${QUEUE_SIZE}`);
+  const queue = await api(QUEUE_URL);
   for (const event of queue.items) if (!state.events.has(event.id)) state.events.set(event.id, event);
   state.queue = unique([...state.queue, ...queue.items.map((e) => e.id)])
     .filter((id) => isPending(state.events.get(id)))
-    .sort(byNewest)
+    .sort(byOldest)
     .slice(0, QUEUE_SIZE);
   state.queueTotal = Math.max(queue.total, state.queue.length);
   forgetUnused();
@@ -116,7 +136,7 @@ async function loadAll() {
     api('/api/devices'),
     api('/api/gate/state'),
     api(`/api/events?size=${FEED_SIZE}`),
-    api(`/api/events?pending=1&size=${QUEUE_SIZE}`),
+    api(QUEUE_URL),
   ]);
   state.clockOffset = gate.now - Date.now() / 1000;
   setClockOffset(state.clockOffset); // "2 min ago" by the server's clock
@@ -128,34 +148,82 @@ async function loadAll() {
   state.feed = unique([...feed.items.map((e) => e.id), ...state.feed]).sort(byNewest).slice(0, FEED_SIZE);
   state.queue = unique([...queue.items.map((e) => e.id), ...state.queue])
     .filter((id) => isPending(state.events.get(id)))
-    .sort(byNewest)
+    .sort(byOldest)
     .slice(0, QUEUE_SIZE);
   state.queueTotal = Math.max(queue.total, state.queue.length);
   if (!state.events.has(state.shownId)) state.shownId = state.feed[0] ?? null;
 
   simulator.setDevices(devices);
   forgetUnused();
+  buildLanes();
   renderAll();
   for (const node of [view.lanes, view.feedTable, view.queue, view.latest]) setBusy(node, false);
 }
 
 /* ---------- Rendering ---------- */
 
-function renderLanes() {
-  const now = serverNow();
-  view.lanes.replaceChildren(...[...state.devices.values()].map((device) => {
-    const barrier = state.barriers.get(device.id);
-    const open = barrier?.state === 'open';
-    const { status, text: statusText } = deviceStatus(device, now);
+/**
+ * One lane per device, each with its own "Open gate" button. Built once (and again when a
+ * device is added or changed); the every-second update below only changes text, so the
+ * buttons keep keyboard focus.
+ */
+function buildLanes() {
+  replaceKeepingFocus(view.lanes, [...state.devices.values()].map((device) => el('li', { className: 'lane', dataset: { deviceId: device.id } },
     // The dot is a quick visual cue only; the status is also written out (colour is never
     // the only signal).
-    return el('li', { className: 'lane', dataset: { gate: open ? 'open' : 'closed' } },
-      el('span', { className: 'dot', dataset: { status }, 'aria-hidden': 'true' }),
-      el('strong', {}, device.name),
-      el('span', { className: 'muted' }, device.direction),
-      el('span', { className: 'status-text' }, statusText),
-      el('span', { className: 'gate-text' }, open ? `Gate open · ${Math.max(0, Math.floor(now - barrier.since))} s` : 'Gate closed'));
-  }));
+    el('span', { className: 'dot', 'aria-hidden': 'true' }),
+    el('strong', {}, device.name),
+    el('span', { className: 'muted' }, device.direction),
+    el('span', { className: 'status-text' }),
+    el('span', { className: 'gate-text' }),
+    el('button', { type: 'button', className: 'guard-action', dataset: { action: 'open-gate' }, 'aria-label': `Open gate: ${device.name}` }, 'Open gate'))),
+  'deviceId');
+  updateLanes();
+}
+
+/** Status text, the "Gate open · N s" counter and the dot, updated in place. */
+function updateLanes() {
+  const now = serverNow();
+  for (const lane of view.lanes.children) {
+    const device = state.devices.get(Number(lane.dataset.deviceId));
+    if (!device) continue;
+    const barrier = state.barriers.get(device.id);
+    const open = barrier?.state === 'open';
+    const { status, text } = deviceStatus(device, now);
+    lane.dataset.gate = open ? 'open' : 'closed';
+    lane.querySelector('.dot').dataset.status = status;
+    lane.querySelector('.status-text').textContent = text;
+    lane.querySelector('.gate-text').textContent = open ? `Gate open · ${Math.max(0, Math.floor(now - barrier.since))} s` : 'Gate closed';
+  }
+}
+
+/** "0:45", "12:03", "1:02:45"; a day or more is "2 days". */
+function waitingFor(seconds) {
+  const total = Math.max(0, Math.floor(seconds));
+  if (total >= 86_400) {
+    const days = Math.floor(total / 86_400);
+    return `${days} day${days === 1 ? '' : 's'}`;
+  }
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = String(total % 60).padStart(2, '0');
+  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${secs}` : `${minutes}:${secs}`;
+}
+
+/** Every queue item's "Waiting 0:45", and its "Waiting long" label after 60 s. Text only. */
+function updateWaiting() {
+  const now = serverNow();
+  for (const counter of view.queue.querySelectorAll('.waiting[data-since]')) {
+    const waited = now - Number(counter.dataset.since);
+    counter.textContent = `Waiting ${waitingFor(waited)}`;
+    counter.nextElementSibling.hidden = waited < WAITING_LONG_SECONDS;
+  }
+}
+
+/** Once a second: lane counters, device status and the queue's waiting times. */
+function tick() {
+  updateLanes();
+  updateWaiting();
 }
 
 function ownerText(event) {
@@ -178,6 +246,7 @@ function renderLatest() {
   const event = state.events.get(state.shownId);
   if (!event) {
     view.latest.replaceChildren(el('p', { className: 'empty' }, 'No reads yet. Use the simulator to send one.', goToSimulatorButton()));
+    view.notes.hidden = true;
     return;
   }
 
@@ -213,7 +282,36 @@ function renderLatest() {
     ? el('div', { className: 'snapshots' }, images)
     : el('p', { className: 'no-image' }, event.source_user_id !== null ? 'No image (manual entry)' : 'No image (the camera sent none)');
 
-  view.latest.replaceChildren(banner, el('div', { className: 'latest-main' }, plateBox(event.plate, { large: true }), details), media);
+  // An admin can register the plate straight from a read the gate did not know.
+  const register = state.isAdmin && CAN_REGISTER.has(event.decision)
+    ? el('p', { className: 'latest-actions' }, el('button', {
+      type: 'button',
+      onclick: () => vehicleForm.open(null, { plate: event.plate }),
+    }, `Add vehicle ${formatPlate(event.plate)}`))
+    : null;
+
+  // replaceChildren() would write a null as the text "null", so leave out what is not there.
+  view.latest.replaceChildren(...[banner, el('div', { className: 'latest-main' }, plateBox(event.plate, { large: true }), details), register, media]
+    .filter(Boolean));
+  renderNotes(event);
+}
+
+/** The notes under the latest read. The add-note form itself stays put (it is in the HTML). */
+function renderNotes(event) {
+  view.notes.hidden = false;
+  const notes = event.notes ?? [];
+  view.notesEmpty.hidden = notes.length > 0;
+  view.notesList.replaceChildren(...notes.map((note) => el('li', {},
+    el('span', {}, note.text),
+    el('span', { className: 'muted small' }, ` (${note.username ?? 'someone'}, `, timeEl(note.created_at), ')'))));
+}
+
+/** True while a guard is busy in the latest panel or the queue: then a new read must not
+ *  swap the car shown out from under them (it still appears in the feed and is announced). */
+function guardIsWorking() {
+  const active = document.activeElement;
+  const inside = active && (view.queue.contains(active) || $('#latest').contains(active));
+  return Boolean(inside || view.noteForm.elements.text.value.trim());
 }
 
 function renderFeed() {
@@ -237,17 +335,27 @@ function renderFeed() {
 function renderQueue() {
   view.queueCount.textContent = `(${state.queueTotal})`;
   view.queueEmpty.hidden = state.queue.length > 0;
+  // Only the 50 longest-waiting are listed: say how many newer ones wait behind them.
+  const more = state.queueTotal - state.queue.length;
+  view.queueMore.hidden = more <= 0;
+  view.queueMore.textContent = `${more} more waiting (newer). They appear here as older ones are cleared.`;
+  background.setPending(state.queueTotal);
   replaceKeepingFocus(view.queue, state.queue.map((id) => {
     const event = state.events.get(id);
     return el('li', { dataset: { id }, tabindex: 0, 'aria-current': id === state.shownId ? 'true' : null },
       plateBox(event.plate),
       el('span', { className: 'reason' }, badge(event.decision), ' ', event.reason ?? '', el('br'),
-        el('span', { className: 'muted small' }, timeEl(event.received_at), ` · ${event.device_name}`)),
+        el('span', { className: 'small' },
+          el('span', { className: 'waiting', dataset: { since: event.received_at } }, 'Waiting'),
+          // Shown after 60 s: in words, not only by colour.
+          el('strong', { className: 'waiting-long', hidden: true }, ' Waiting long'),
+          el('span', { className: 'muted' }, ` · ${event.device_name}`))),
       // The plate in each name tells a screen-reader user which car the button is for.
       el('span', { className: 'actions' },
         el('button', { type: 'button', className: 'approve guard-action', dataset: { action: 'approve' }, 'aria-label': `Approve ${event.plate}` }, 'Approve'),
         el('button', { type: 'button', className: 'danger guard-action', dataset: { action: 'deny' }, 'aria-label': `Deny ${event.plate}` }, 'Deny')));
   }));
+  updateWaiting();
 }
 
 /** Mark the shown event in the feed and queue without rebuilding them (keeps keyboard focus). */
@@ -259,7 +367,7 @@ function markShown() {
 }
 
 function renderAll() {
-  renderLanes();
+  updateLanes();
   renderLatest();
   renderFeed();
   renderQueue();
@@ -361,11 +469,13 @@ async function resolve(id, action) {
   const question = action === 'approve' ? `Open the gate for ${event.plate}?` : `Deny entry to ${event.plate}?`;
   const confirmed = await confirmDialog(question, { confirmLabel: action === 'approve' ? 'Approve' : 'Deny', danger: action === 'deny' });
   if (!confirmed) return;
+  const position = state.queue.indexOf(id);
   try {
     const reply = await api(`/api/events/${id}/resolve`, { method: 'PATCH', body: { action } });
     // Every other tab updates from the event:resolved message; this one uses the reply too,
     // so it is right even if its WebSocket is reconnecting at this moment.
     onResolved(reply.event);
+    focusQueueAt(position);
   } catch (err) {
     // 409 with the event: another guard was quicker; show their decision here.
     if (err.status === 409 && err.data?.event) onResolved(err.data.event);
@@ -388,6 +498,56 @@ function onResolved(event) {
   }
   renderAll();
   if (queueNeedsRefill()) refillQueueSoon();
+}
+
+/* ---------- Queue selection (keyboard) ---------- */
+
+const queueItems = () => [...view.queue.querySelectorAll('li[data-id]')];
+
+/** The selected queue item: the one with keyboard focus, else the one shown above. */
+function selectedItem() {
+  return document.activeElement?.closest?.('#queue li[data-id]')
+    ?? view.queue.querySelector(`li[data-id="${Number(state.shownId)}"]`);
+}
+
+/** Select an item: focus it and show it in the latest-vehicle panel. */
+function selectItem(item) {
+  if (!item) return;
+  item.focus();
+  show(Number(item.dataset.id));
+}
+
+/**
+ * After Approve or Deny: the next item takes the place of the one resolved; focus it. When
+ * the queue is empty, focus its empty-state message, so focus is never lost.
+ */
+function focusQueueAt(position) {
+  const items = queueItems();
+  if (items.length === 0) {
+    view.queueEmpty.focus();
+    return;
+  }
+  selectItem(items[Math.min(Math.max(position, 0), items.length - 1)]);
+}
+
+function moveSelection(step) {
+  const items = queueItems();
+  if (items.length === 0) {
+    toast('Nothing to review.');
+    return;
+  }
+  const index = items.indexOf(selectedItem());
+  const next = index === -1 ? (step > 0 ? 0 : items.length - 1) : Math.min(Math.max(index + step, 0), items.length - 1);
+  selectItem(items[next]);
+}
+
+function resolveSelected(action) {
+  const item = selectedItem();
+  if (!item) {
+    toast('Select an item in the review queue first: press J.', { kind: 'warn' });
+    return;
+  }
+  resolve(Number(item.dataset.id), action);
 }
 
 function soundAlarm(event) {
@@ -433,10 +593,46 @@ for (const list of [view.feed, view.queue]) {
   });
 }
 
-view.mute.addEventListener('click', () => {
+view.mute.addEventListener('click', toggleMute);
+
+function toggleMute() {
   alarm.setMuted(!alarm.isMuted());
   renderMute();
+  toast(alarm.isMuted() ? 'Alarm muted.' : 'Alarm sound on.');
+}
+
+// "Open gate" on any lane: one listener for all of them.
+view.lanes.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-action="open-gate"]');
+  if (button) manualOpen.open(Number(button.closest('li').dataset.deviceId));
 });
+
+// Add a note to the read shown above.
+view.noteForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const input = view.noteForm.elements.text;
+  const text = input.value.trim();
+  const id = state.shownId;
+  if (!showErrors(view.noteForm, { text: text ? '' : 'Type the note first.' })) return;
+  try {
+    const { note } = await api(`/api/events/${id}/notes`, { method: 'POST', body: { text } });
+    addNote(id, note);
+    input.value = '';
+    toast('Note added.');
+  } catch (err) {
+    showErrors(view.noteForm, { text: err.message });
+  }
+});
+
+/** A note, from this tab's reply or another tab's event:note message (added once). */
+function addNote(eventId, note) {
+  const event = state.events.get(eventId);
+  if (!event) return;
+  const notes = event.notes ?? [];
+  if (notes.some((n) => n.id === note.id)) return;
+  state.events.set(eventId, { ...event, notes: [...notes, note] });
+  if (state.shownId === eventId) renderNotes(state.events.get(eventId));
+}
 
 /** Keep the page current from WebSocket messages. */
 function listen(live) {
@@ -452,7 +648,10 @@ function listen(live) {
   // Every (re)connect: load again, since nothing sent while disconnected is replayed.
   live.on('open', ({ reconnected }) => {
     loadAll().catch((err) => toast(`Could not reload the gate data: ${err.message}`, { kind: 'error' }));
-    if (reconnected) todayStats.refresh(); // the first time, start() has just loaded them
+    if (reconnected) {
+      todayStats.refresh(); // the first time, start() has just loaded them
+      gateLog.refresh();
+    }
   });
 
   // Any change to an event can change today's numbers; refetched once per burst of reads.
@@ -460,11 +659,12 @@ function listen(live) {
 
   live.on('event:new', (event) => {
     applyEvent(event, { isNew: true });
-    state.shownId = event.id;
+    if (!guardIsWorking()) state.shownId = event.id;
     markDeviceSeen(event.device_id, event.received_at);
     renderAll();
     if (event.decision === 'blocked') soundAlarm(event);
     announceRead(event);
+    background.notifyRead(event);
   });
 
   live.on('event:updated', (event) => {
@@ -472,14 +672,20 @@ function listen(live) {
     applyEvent(event);
     renderAll();
     if (event.decision === 'blocked' && before !== 'blocked') soundAlarm(event);
-    if (event.decision !== before) announceRead(event);
+    if (event.decision !== before) {
+      announceRead(event);
+      background.notifyRead(event);
+    }
   });
+
+  live.on('event:note', ({ eventId, note }) => addNote(eventId, note));
+  live.on('gate:command', () => gateLog.refreshSoon());
 
   live.on('event:resolved', onResolved);
 
   live.on('gate:state', (barrier) => {
     state.barriers.set(barrier.deviceId, barrier);
-    renderLanes();
+    updateLanes();
   });
 
   // Sent for heartbeats and whenever an admin adds or changes a device, always with the
@@ -490,26 +696,64 @@ function listen(live) {
     // A heartbeat only moves last_seen_at. Rebuilding the simulator's device list then
     // would close the list if a guard had it open, so only do it when the list changes.
     const listChanged = !before || ['name', 'direction', 'enabled'].some((key) => before[key] !== device[key]);
-    if (listChanged) simulator.setDevices([...state.devices.values()]);
-    renderLanes();
+    if (listChanged) {
+      simulator.setDevices([...state.devices.values()]);
+      buildLanes();
+    } else {
+      updateLanes();
+    }
   });
 }
 
 let simulator = null;
 let todayStats = null;
+let gateLog = null;
+let lookup = null;
+let manualOpen = null;
+let vehicleForm = null;
+// Title count and favicon from the start (before login is checked), so renderQueue can use it.
+const background = initBackgroundAwareness({ alertsButton: $('#desktop-alerts'), onNotificationClick: (id) => show(id) });
 
 async function start() {
-  await initNav();
+  const user = await initNav();
+  state.isAdmin = user.role === 'admin';
   simulator = initSimulator({ root: $('#simulator'), onResult: onSimulatorResult });
   todayStats = initTodayStats({ cards: $('#stats'), canvas: $('#hourly-chart'), summary: $('#chart-summary'), table: $('#hourly-table') });
+  gateLog = initGateLog({ body: $('#gate-log-body'), table: $('#gate-log-table'), empty: $('#gate-log-empty') });
+  lookup = initLookup({ form: $('#lookup-form'), results: $('#lookup-results') });
+  manualOpen = initManualOpen({ dialog: $('#open-dialog'), getDevices: () => [...state.devices.values()] });
+  if (state.isAdmin) {
+    vehicleForm = createVehicleForm({
+      onSaved: (vehicle) => toast(`${vehicle.plate} added. The next read of it uses the registry.`),
+    });
+  }
+  initShortcuts({
+    dialog: $('#shortcuts-dialog'),
+    switchButton: $('#shortcuts-switch'),
+    openers: [$('#shortcuts-open')],
+    actions: {
+      next: () => moveSelection(1),
+      previous: () => moveSelection(-1),
+      approve: () => resolveSelected('approve'),
+      deny: () => resolveSelected('deny'),
+      lookup: () => lookup.focus(),
+      // The lane of the selected queue item, if any: that is usually the car being let in.
+      manualOpen: () => {
+        const item = selectedItem();
+        manualOpen.open(item ? state.events.get(Number(item.dataset.id))?.device_id ?? null : null);
+      },
+      mute: toggleMute,
+    },
+  });
   renderMute();
   renderAnnounce();
   renderAll();
   loadAll().catch((err) => toast(`Could not load the gate data: ${err.message}`, { kind: 'error' }));
   todayStats.refresh();
+  gateLog.refresh();
   listen(connectLive());
-  // "Gate open · N s" counts up, and devices fade to idle when they go quiet.
-  setInterval(renderLanes, 1000);
+  // "Gate open · N s" and "Waiting 0:45" count up; devices fade to idle when they go quiet.
+  setInterval(tick, 1000);
 }
 
 start().catch((err) => {

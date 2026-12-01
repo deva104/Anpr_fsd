@@ -203,7 +203,6 @@ async function start() {
 
   if (state.isAdmin) {
     form = createVehicleForm({
-      dialog: $('#vehicle-dialog'),
       onSaved(vehicle, { isNew }) {
         toast(isNew ? `${vehicle.plate} added.` : `${vehicle.plate} saved.`);
         reload(); // the list is sorted and filtered by the server

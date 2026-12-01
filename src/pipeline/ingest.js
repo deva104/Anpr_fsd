@@ -14,7 +14,7 @@ import { checkPlateRead, normalizeConfidence, normalizeDirection } from './norma
 import { decide } from './decide.js';
 import { gateActionFor } from './gate.js';
 import { DeviceAuthError, ValidationError } from './errors.js';
-import { EVENT_VIEW_SELECT } from './event-view.js';
+import { attachNotes, EVENT_VIEW_SELECT } from './event-view.js';
 
 const META_MAX_BYTES = 8 * 1024;
 const EXTERNAL_ID_MAX_LENGTH = 128;
@@ -66,6 +66,9 @@ export function createIngest({
       WHERE id = ?`),
     view: db.prepare(`${EVENT_VIEW_SELECT} WHERE e.id = ?`),
   };
+  // An event as browsers see it, notes included (a repeat read can update a noted event).
+  const viewOf = (id) => attachNotes(db, [sql.view.get(id)])[0];
+
 
   // Step 1: the adapter already authenticated the request; this also covers a device that
   // was disabled since, or a manual entry naming a device id that does not exist.
@@ -106,7 +109,7 @@ export function createIngest({
 
     const verdict = decideFor(read, receivedAt);
     sql.improveEvent.run(read.plateRaw, read.confidence, verdict.decision, verdict.reason, verdict.vehicleId, existing.id);
-    broadcast('event:updated', sql.view.get(existing.id));
+    broadcast('event:updated', viewOf(existing.id));
     // In practice this is "review (low confidence)" becoming "allowed": the car is still at
     // the barrier, so open it rather than make it wait for a guard.
     if (verdict.decision !== existing.decision) runGate(existing.id, deviceId, verdict.decision);
@@ -166,7 +169,7 @@ export function createIngest({
       return id;
     });
 
-    broadcast('event:new', sql.view.get(eventId));                                  // step 8
+    broadcast('event:new', viewOf(eventId));                                        // step 8
     runGate(eventId, device.id, verdict.decision);                                  // step 9
     return { status: 'ok', eventId, decision: verdict.decision, reason: verdict.reason };
   };

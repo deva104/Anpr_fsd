@@ -29,6 +29,8 @@ const ACTION_LABEL = {
   'device.rotate_token': 'New device token',
   'event.resolve': 'Resolved event',
   'events.export': 'Exported CSV',
+  'event.note': 'Added note',
+  'gate.manual_open': 'Opened gate by hand',
 };
 
 // Pass dates are stored as epoch seconds; show them as days, like the Vehicles page.
@@ -58,6 +60,8 @@ const DESCRIBE = {
   'device.update': (d) => `${d.name}: ${describeChanges(d.changes)}`,
   'device.rotate_token': (d) => `${d.name}: new token ending ...${d.token_hint}`,
   'event.resolve': (d, entry) => `${d.action === 'approve' ? 'Approved' : 'Denied'} ${d.plate} (${d.decision}), event #${entry.entity_id}`,
+  'event.note': (d, entry) => `${d.plate}, event #${entry.entity_id}: "${d.text}"`,
+  'gate.manual_open': (d) => `${d.device}: ${d.reason}`,
   'events.export': (d) => {
     const filters = Object.entries(d.filters ?? {}).map(([key, value]) => `${key}=${value}`).join(', ');
     return `${d.rows} events${filters ? `, filters: ${filters}` : ', no filters'}`;

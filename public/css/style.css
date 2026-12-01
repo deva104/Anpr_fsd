@@ -538,15 +538,66 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
 .chart-table caption { text-align: left; font-weight: 600; padding: 4px 0; }
 .toggles { display: flex; flex-wrap: wrap; gap: 6px; }
 
+/* Lanes carry their own "Open gate" button (Phase 12). */
+.lane { flex-wrap: wrap; }
+.lane button { margin-left: 4px; }
+
+/* Review queue: the live waiting time, and "Waiting long" in words after 60 s. */
+.waiting { font-weight: 600; }
+.waiting-long { color: var(--expired); }
+
+/* Notes on the latest read, and the form to add one. */
+.latest-actions { margin: 0; }
+.notes { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+.notes h3 { margin-bottom: 4px; }
+.notes-list { margin: 0 0 6px; padding-left: 18px; font-size: 0.9rem; }
+.notes-list li { margin-bottom: 2px; }
+.note-form, .lookup-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 8px; }
+.note-form .field, .lookup-form .field { flex: 1 1 200px; }
+.note-form > .error-summary, .lookup-form > .error-summary { flex-basis: 100%; }
+
+/* Vehicle lookup results. */
+.lookup-results { margin-top: 8px; }
+.lookup-section h3 { margin: 8px 0 4px; }
+.lookup-list { margin: 0; padding: 0; list-style: none; }
+.lookup-card { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.lookup-card:last-child { border-bottom: 0; }
+
+/* Keyboard shortcuts help and the manual-open dialog. */
+.shortcuts-dialog { width: 100%; max-width: min(480px, calc(100vw - 32px)); }
+.shortcuts-dialog h2, .open-dialog h2 { margin-bottom: 8px; }
+.shortcuts-table { margin: 6px 0 10px; }
+kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 0 5px;
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  text-align: center;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+.switch[aria-checked="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.open-dialog { width: 100%; max-width: min(480px, calc(100vw - 32px)); }
+.open-form { display: flex; flex-direction: column; gap: 8px; }
+.open-form fieldset { display: flex; flex-direction: column; gap: 2px; }
+.open-form .check { padding: 2px 0; }
+
+/* Gate log */
+.gate-log-table td { white-space: nowrap; }
+
 @media (max-width: 1000px) {
   .live-grid { grid-template-columns: minmax(0, 1fr); }
-  /* One column: the panel order becomes latest, simulator, review queue, feed, chart. */
+  /* One column: latest, review queue, lookup, simulator, feed, gate log, chart. */
   .live-col { display: contents; }
   #latest { order: 1; }
-  #simulator { order: 2; }
-  #review { order: 3; }
-  #feed { order: 4; }
-  #hourly { order: 5; }
+  #review { order: 2; }
+  #lookup { order: 3; }
+  #simulator { order: 4; }
+  #feed { order: 5; }
+  #gate-log { order: 6; }
+  #hourly { order: 7; }
   .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
@@ -678,3 +729,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
    ===================================================================== */
 .not-found { max-width: 640px; }
 .not-found ul { padding-left: 20px; }
+
+/* History: notes on an event, opened in place. */
+.history-table td.col-notes { white-space: normal; min-width: 120px; }
+.history-table details ul { margin: 4px 0 0; padding-left: 16px; }

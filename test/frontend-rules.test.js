@@ -78,7 +78,9 @@ test('every module a page loads exists', () => {
     // Links in a hidden list item are placeholders for pages a later phase adds.
     const html = read(file).replace(/<li hidden>[\s\S]*?<\/li>/g, '');
     for (const match of html.matchAll(/(?:src|href)="(\/[^"]+)"/g)) {
-      assert.ok(known.has(match[1]), `${name(file)} links to missing ${match[1]}`);
+      // "/#shortcuts" is the Live Gate page (/ is index.html) with a fragment.
+      const path = match[1].replace(/[?#].*$/, '').replace(/^\/$/, '/index.html');
+      assert.ok(known.has(path), `${name(file)} links to missing ${match[1]}`);
     }
   }
   for (const file of byType('.js')) {
@@ -196,4 +198,17 @@ test('every colour token in style.css has its measured contrast ratio written ne
     if (/^\s*--(bg|panel):/.test(line)) continue;
     assert.match(line, /\d+\.\d\d:1|decorative/, `no contrast ratio noted: ${line.trim()}`);
   }
+});
+
+/* ---------- Keyboard shortcuts (Phase 12, WCAG 2.1.4) ---------- */
+
+test('the shortcuts help lists every key and has a switch to turn them off', () => {
+  const html = read(join(PUBLIC, 'index.html'));
+  const dialog = /<dialog id="shortcuts-dialog"[\s\S]*?<\/dialog>/.exec(html)?.[0] ?? '';
+  for (const key of ['J', 'K', 'A', 'D', '/', 'O', 'M', '?']) assert.ok(dialog.includes(`<kbd>${key}</kbd>`), `help lists ${key}`);
+  assert.match(dialog, /role="switch"[^>]*aria-checked=/, 'an on/off switch (role="switch")');
+  const code = read(join(PUBLIC, 'js', 'pages', 'live-shortcuts.js'));
+  assert.match(code, /isTypingIn\(event\.target\)/, 'shortcuts are ignored while typing in a field');
+  assert.match(code, /dialog\[open\]/, 'shortcuts are ignored while a dialog is open');
+  assert.match(code, /localStorage/, 'the on/off choice is saved');
 });

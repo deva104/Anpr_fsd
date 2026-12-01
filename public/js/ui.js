@@ -184,22 +184,30 @@ export function setBusy(element, busy) {
 
 let summaryCount = 0;
 
-/** The message under one field; its "Error:" prefix is read out but not shown twice. */
-function setFieldError(control, message) {
-  control.setCustomValidity?.(message);
-  if (message) control.setAttribute('aria-invalid', 'true');
-  else control.removeAttribute('aria-invalid');
-
-  const id = `${control.id}-error`;
+/**
+ * The message under one field, or under a group of radio buttons sharing a name (one message
+ * for the group, in the element with id "<name>-error", usually inside its fieldset). Its
+ * "Error:" prefix is read out by screen readers, not shown.
+ */
+function setFieldError(controls, message) {
+  const [first] = controls;
+  const isGroup = first.type === 'radio';
+  const id = isGroup ? `${first.name}-error` : `${first.id}-error`;
   let box = document.getElementById(id);
   if (!box && message) {
     box = el('span', { className: 'field-error', id });
-    (control.closest('.field') ?? control.parentElement).append(box);
+    (isGroup ? first.closest('fieldset') : first.closest('.field') ?? first.parentElement)?.append(box);
   }
-  if (!box) return;
-  box.replaceChildren(...(message ? [el('span', { className: 'visually-hidden' }, 'Error: '), message] : []));
-  const describedBy = (control.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
-  if (!describedBy.includes(id)) control.setAttribute('aria-describedby', [...describedBy, id].join(' '));
+  for (const control of controls) {
+    control.setCustomValidity?.(message);
+    if (message) control.setAttribute('aria-invalid', 'true');
+    else control.removeAttribute('aria-invalid');
+    if (box) {
+      const describedBy = (control.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
+      if (!describedBy.includes(id)) control.setAttribute('aria-describedby', [...describedBy, id].join(' '));
+    }
+  }
+  box?.replaceChildren(...(message ? [el('span', { className: 'visually-hidden' }, 'Error: '), message] : []));
 }
 
 /**
@@ -214,18 +222,21 @@ function setFieldError(control, message) {
  * @returns {boolean} true when there are no errors
  */
 export function showErrors(form, errors = {}, { focus = true } = {}) {
-  const controls = [...form.elements].filter((control) => control.name && control.id);
-  for (const control of controls) setFieldError(control, errors[control.name] ?? '');
+  // Controls grouped by name, in form order: a radio group is one field.
+  const groups = new Map();
+  for (const control of form.elements) {
+    if (!control.name || !control.id) continue;
+    if (!groups.has(control.name)) groups.set(control.name, []);
+    groups.get(control.name).push(control);
+  }
+  for (const [name, controls] of groups) setFieldError(controls, errors[name] ?? '');
 
-  // Form-level message first, then the fields in the order they appear in the form.
+  // Form-level message first, then the fields in the order they appear in the form. A link
+  // to a radio group goes to its first button.
   const items = [];
   if (errors['']) items.push(el('li', {}, errors['']));
-  const linked = new Set();
-  for (const control of controls) {
-    const message = errors[control.name];
-    if (!message || linked.has(control.name)) continue;
-    linked.add(control.name);
-    items.push(el('li', {}, el('a', { href: `#${control.id}` }, message)));
+  for (const [name, [first]] of groups) {
+    if (errors[name]) items.push(el('li', {}, el('a', { href: `#${first.id}` }, errors[name])));
   }
 
   let summary = form.querySelector(':scope > .error-summary');

@@ -151,6 +151,16 @@ function guardCell(event) {
   return NEEDS_GUARD.has(event.decision) ? el('span', { className: 'muted' }, 'Waiting') : '';
 }
 
+/** Guards' notes, folded away until opened: "2 notes". */
+function notesCell(event) {
+  const notes = event.notes ?? [];
+  if (notes.length === 0) return '';
+  return el('details', {},
+    el('summary', {}, `${notes.length} note${notes.length === 1 ? '' : 's'}`),
+    el('ul', {}, notes.map((note) => el('li', {}, note.text,
+      el('span', { className: 'muted small' }, ` (${note.username ?? 'someone'}, `, timeEl(note.created_at), ')')))));
+}
+
 function imageCell(event) {
   const file = event.image_full ?? event.image_plate;
   if (!file) return '';
@@ -167,6 +177,7 @@ function eventRow(event) {
     el('td', { className: 'col-device' }, event.device_name, el('span', { className: 'muted' }, ` ${event.direction}`)),
     el('td', { className: 'num' }, String(event.confidence)),
     el('td', {}, guardCell(event)),
+    el('td', { className: 'col-notes' }, notesCell(event)),
     el('td', { className: 'col-image' }, imageCell(event)));
 }
 

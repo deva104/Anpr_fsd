@@ -48,11 +48,28 @@
             <div class="toggles">
               <button type="button" id="mute" class="guard-action" aria-pressed="false">Mute alarm</button>
               <button type="button" id="announce" class="guard-action" aria-pressed="true">Screen-reader announcements</button>
+              <button type="button" id="desktop-alerts" class="guard-action" aria-pressed="false">Desktop alerts</button>
             </div>
           </div>
           <div id="latest-body" class="latest-body" aria-busy="true">
             <p class="empty">Loading…</p>
           </div>
+
+          <section class="notes" id="notes" aria-labelledby="notes-title" hidden>
+            <h3 id="notes-title">Notes on this read</h3>
+            <ul class="notes-list" id="notes-list"></ul>
+            <p class="muted small" id="notes-empty">No notes yet.</p>
+            <form id="note-form" class="note-form" novalidate autocomplete="off">
+              <div class="field">
+                <label for="note-text">Add a note</label>
+                <input id="note-text" name="text" maxlength="200" aria-describedby="note-text-hint note-text-error"
+                       placeholder="Driver showed ID; called flat B-101">
+                <span class="hint" id="note-text-hint">Up to 200 characters. Everyone sees it, with your name.</span>
+                <span class="field-error" id="note-text-error"></span>
+              </div>
+              <button type="submit">Add note</button>
+            </form>
+          </section>
         </section>
 
         <section id="feed" class="panel" aria-labelledby="feed-title">
@@ -83,10 +100,30 @@
       <div class="live-col">
         <section id="review" class="panel" aria-labelledby="review-title">
           <div class="panel-head">
-            <h2 id="review-title">Awaiting review <span id="review-count">(0)</span></h2>
+            <h2 id="review-title">Awaiting review <span id="review-count" class="count">(0)</span></h2>
+            <button type="button" id="shortcuts-open" aria-haspopup="dialog">Keyboard shortcuts</button>
           </div>
+          <p class="muted small">Longest wait first. J and K move between items, A approves, D denies.</p>
           <ul class="queue" id="queue" aria-labelledby="review-title" aria-busy="true"></ul>
-          <p class="empty" id="queue-empty" hidden>Nothing to review. Reads that need a guard (review, unknown, expired pass) appear here.</p>
+          <p class="muted small" id="queue-more" hidden></p>
+          <p class="empty" id="queue-empty" tabindex="-1" hidden>Nothing to review. Reads that need a guard (review, unknown, expired pass) appear here.</p>
+        </section>
+
+        <section id="lookup" class="panel" aria-labelledby="lookup-title">
+          <div class="panel-head">
+            <h2 id="lookup-title">Vehicle lookup</h2>
+            <span class="muted small">Press / to jump here</span>
+          </div>
+          <form id="lookup-form" class="lookup-form" role="search" aria-labelledby="lookup-title" novalidate autocomplete="off">
+            <div class="field">
+              <label for="lookup-q">Last 4 digits or the whole plate</label>
+              <input id="lookup-q" name="q" type="search" maxlength="20" spellcheck="false" autocapitalize="characters"
+                     placeholder="1909 or KA05MG1909" aria-describedby="lookup-q-error">
+              <span class="field-error" id="lookup-q-error"></span>
+            </div>
+            <button type="submit">Look up</button>
+          </form>
+          <div id="lookup-results" class="lookup-results" aria-live="polite"></div>
         </section>
 
         <section id="simulator" class="panel" aria-labelledby="sim-title">
@@ -142,6 +179,29 @@
           <p id="sim-result" class="sim-result" role="status"></p>
         </section>
 
+        <section id="gate-log" class="panel" aria-labelledby="gate-log-title">
+          <div class="panel-head">
+            <h2 id="gate-log-title">Gate log</h2>
+            <span class="muted small">Last 10 commands, newest first</span>
+          </div>
+          <div class="table-wrap">
+            <table class="gate-log-table" id="gate-log-table" aria-busy="true">
+              <caption class="visually-hidden">Gate log: the last 10 gate commands, newest first</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Time</th>
+                  <th scope="col">Lane</th>
+                  <th scope="col">Command</th>
+                  <th scope="col">By</th>
+                  <th scope="col">Plate or reason</th>
+                </tr>
+              </thead>
+              <tbody id="gate-log-body"></tbody>
+            </table>
+          </div>
+          <p class="empty" id="gate-log-empty" hidden>No gate commands yet. They appear here when a gate opens or refuses a car.</p>
+        </section>
+
         <section id="hourly" class="panel" aria-labelledby="chart-title">
           <div class="panel-head">
             <h2 id="chart-title">Vehicles per hour today</h2>
@@ -169,10 +229,63 @@
   <footer class="site-footer">
     <p>Gate Console</p>
     <ul aria-label="About">
-      <!-- Hidden until these pages exist (later phases). -->
+      <!-- The privacy notice arrives in Phase 17; hidden until then. -->
       <li hidden><a href="/privacy.html">Privacy notice</a></li>
-      <li hidden><a href="/#shortcuts">Keyboard shortcuts</a></li>
+      <li><a href="/#shortcuts">Keyboard shortcuts</a></li>
     </ul>
   </footer>
+
+  <!-- "?" or the Keyboard shortcuts button. The switch turns single-key shortcuts off (WCAG 2.1.4). -->
+  <dialog id="shortcuts-dialog" class="shortcuts-dialog" aria-labelledby="shortcuts-title">
+    <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+    <p class="muted small">They work on this page when the cursor is not in a text box.</p>
+    <table class="shortcuts-table">
+      <caption class="visually-hidden">Keys and what they do</caption>
+      <thead><tr><th scope="col">Key</th><th scope="col">Action</th></tr></thead>
+      <tbody>
+        <tr><td><kbd>J</kbd> / <kbd>K</kbd></td><td>Next / previous item in the review queue</td></tr>
+        <tr><td><kbd>A</kbd></td><td>Approve the selected item</td></tr>
+        <tr><td><kbd>D</kbd></td><td>Deny the selected item</td></tr>
+        <tr><td><kbd>/</kbd></td><td>Go to the vehicle lookup</td></tr>
+        <tr><td><kbd>O</kbd></td><td>Open a gate by hand (asks for a reason)</td></tr>
+        <tr><td><kbd>M</kbd></td><td>Mute or unmute the alarm</td></tr>
+        <tr><td><kbd>?</kbd></td><td>Show this list</td></tr>
+      </tbody>
+    </table>
+    <button type="button" id="shortcuts-switch" class="switch" role="switch" aria-checked="true">Keyboard shortcuts: on</button>
+    <div class="actions">
+      <button type="button" id="shortcuts-close" class="primary">Close</button>
+    </div>
+  </dialog>
+
+  <!-- Open a barrier by hand. A reason is required; it is stored with the command and audited. -->
+  <dialog id="open-dialog" class="open-dialog" aria-labelledby="open-title">
+    <h2 id="open-title">Open a gate by hand</h2>
+    <form id="open-form" class="open-form" novalidate autocomplete="off">
+      <div class="field">
+        <label for="open-lane">Lane</label>
+        <select id="open-lane" name="deviceId" aria-describedby="open-lane-error"></select>
+        <span class="field-error" id="open-lane-error"></span>
+      </div>
+      <fieldset id="open-reasons">
+        <legend>Reason</legend>
+        <label for="open-reason-emergency" class="check"><input type="radio" id="open-reason-emergency" name="reason" value="emergency"> Emergency vehicle</label>
+        <label for="open-reason-resident" class="check"><input type="radio" id="open-reason-resident" name="reason" value="resident_unregistered"> Resident without registered vehicle</label>
+        <label for="open-reason-delivery" class="check"><input type="radio" id="open-reason-delivery" name="reason" value="delivery_phone"> Delivery confirmed by phone</label>
+        <label for="open-reason-other" class="check"><input type="radio" id="open-reason-other" name="reason" value="other"> Other (say why below)</label>
+        <span class="field-error" id="reason-error"></span>
+      </fieldset>
+      <div class="field">
+        <label for="open-note">Note <span class="muted" id="open-note-need">(optional)</span></label>
+        <input id="open-note" name="note" maxlength="200" aria-describedby="open-note-hint open-note-error">
+        <span class="hint" id="open-note-hint">Required for Other. Up to 200 characters.</span>
+        <span class="field-error" id="open-note-error"></span>
+      </div>
+      <div class="actions">
+        <button type="button" id="open-cancel">Cancel</button>
+        <button type="submit" class="primary guard-action">Open gate</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

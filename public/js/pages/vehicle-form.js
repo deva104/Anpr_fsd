@@ -1,11 +1,12 @@
-// The add / edit vehicle form, in a native <dialog>. Each field is checked in the browser
-// with the same plate rules the server uses (plates.js). Problems are shown with the shared
-// error summary (showErrors in ui.js): a "There is a problem" box linking to each field, and
-// the message under the field. If the server still refuses (a plate someone else registered
-// a moment ago gets 409), its message goes under the field it names.
+// The add / edit vehicle form, in a native <dialog>, used on the Vehicles page and (for an
+// admin, from an unknown or review read) on Live Gate. The dialog is built here, once, so
+// both pages get exactly the same form. Each field is checked in the browser with the same
+// plate rules the server uses (plates.js). Problems are shown with the shared error summary
+// (showErrors in ui.js). If the server still refuses (a plate someone else registered a
+// moment ago gets 409), its message goes under the field it names.
 import { api } from '../api.js';
 import { isRegistryPlate, normalizePlate } from '../plates.js';
-import { formatPlate, showErrors, toDateInput } from '../ui.js';
+import { el, formatPlate, showErrors, toDateInput } from '../ui.js';
 
 const PHONE = /^\+?\d{7,15}$/;
 
@@ -28,11 +29,71 @@ const CHECKS = {
   },
 };
 
+/* ---------- The dialog's markup ---------- */
+
+const optional = () => el('span', { className: 'muted' }, ' (optional)');
+
+/** One labelled control with its hint and its (empty) error message under it. */
+function field({ id, label, control, hint = null, isOptional = false, wide = false }) {
+  const describedBy = [hint ? `${id}-hint` : null, `${id}-error`].filter(Boolean).join(' ');
+  control.setAttribute('aria-describedby', describedBy);
+  return el('div', { className: wide ? 'field wide' : 'field' },
+    el('label', { for: id }, label, isOptional ? optional() : null),
+    control,
+    hint ? el('span', { className: 'hint', id: `${id}-hint` }, hint) : null,
+    el('span', { className: 'field-error', id: `${id}-error` }));
+}
+
+const options = (pairs) => pairs.map(([value, text]) => el('option', { value }, text));
+
+function buildDialog() {
+  const input = (attrs) => el('input', attrs);
+  return el('dialog', { id: 'vehicle-dialog', className: 'vehicle-dialog', 'aria-labelledby': 'vehicle-dialog-title' },
+    el('h2', { id: 'vehicle-dialog-title' }, 'Add vehicle'),
+    el('form', { id: 'vehicle-form', className: 'vehicle-form', novalidate: true, autocomplete: 'off' },
+      field({
+        id: 'v-plate', label: 'Plate', hint: 'Like KA05MG1909 or 22BH6543C. Spaces and dashes are ignored.',
+        control: input({ id: 'v-plate', name: 'plate', required: true, maxlength: 20, spellcheck: 'false', autocapitalize: 'characters', placeholder: 'KA05MG1909', autofocus: true }),
+      }),
+      // Owner and phone describe someone else, so the browser must not offer the admin's own.
+      field({ id: 'v-owner', label: 'Owner name', control: input({ id: 'v-owner', name: 'owner_name', required: true, maxlength: 80 }) }),
+      field({ id: 'v-flat', label: 'Flat', isOptional: true, control: input({ id: 'v-flat', name: 'flat', maxlength: 20, placeholder: 'A-503' }) }),
+      field({
+        id: 'v-phone', label: 'Phone', isOptional: true,
+        control: input({ id: 'v-phone', name: 'phone', type: 'tel', inputmode: 'tel', maxlength: 20, placeholder: '98xxxxxxxx' }),
+      }),
+      field({
+        id: 'v-category', label: 'Category',
+        control: el('select', { id: 'v-category', name: 'category', required: true },
+          options([['', 'Choose...'], ['resident', 'Resident'], ['staff', 'Staff'], ['visitor', 'Visitor'], ['delivery', 'Delivery']])),
+      }),
+      field({
+        id: 'v-status', label: 'Status',
+        control: el('select', { id: 'v-status', name: 'status' }, options([['allowed', 'Allowed'], ['blocked', 'Blocked (gate refuses it)']])),
+      }),
+      el('fieldset', { className: 'wide pass-dates' },
+        el('legend', {}, 'Pass dates (optional, for visitors and deliveries)'),
+        field({ id: 'v-from', label: 'Valid from', control: input({ id: 'v-from', name: 'valid_from', type: 'date' }) }),
+        field({ id: 'v-until', label: 'Valid until (whole day)', control: input({ id: 'v-until', name: 'valid_until', type: 'date' }) })),
+      field({
+        id: 'v-notes', label: 'Notes', isOptional: true, wide: true,
+        control: el('textarea', { id: 'v-notes', name: 'notes', rows: 2, maxlength: 500 }),
+      }),
+      el('div', { className: 'actions wide' },
+        el('button', { type: 'button', id: 'vehicle-cancel' }, 'Cancel'),
+        el('button', { type: 'submit', className: 'primary', id: 'vehicle-save' }, 'Save'))));
+}
+
+/* ---------- Behaviour ---------- */
+
 /**
- * @param {{ dialog: HTMLDialogElement, onSaved: (vehicle: object, { isNew: boolean }) => void }} options
- * @returns {{ open: (vehicle?: object) => void }}
+ * @param {{ onSaved: (vehicle: object, { isNew: boolean }) => void }} options
+ * @returns {{ open: (vehicle?: object|null, prefill?: { plate?: string }) => void }}
+ *          open() adds, open(vehicle) edits, open(null, { plate }) adds with the plate filled in
  */
-export function createVehicleForm({ dialog, onSaved }) {
+export function createVehicleForm({ onSaved }) {
+  const dialog = buildDialog();
+  document.body.append(dialog);
   const form = dialog.querySelector('form');
   const title = dialog.querySelector('h2');
   const saveButton = dialog.querySelector('button[type="submit"]');
@@ -111,10 +172,11 @@ export function createVehicleForm({ dialog, onSaved }) {
   dialog.querySelector('#vehicle-cancel').addEventListener('click', () => dialog.close());
 
   return {
-    /** Open empty to add a vehicle, or filled in to edit one. */
-    open(vehicle = null) {
+    /** Open empty to add a vehicle, filled in to edit one, or with a plate to register a read. */
+    open(vehicle = null, prefill = {}) {
       editing = vehicle;
       form.reset();
+      if (!vehicle && prefill.plate) form.elements.plate.value = prefill.plate;
       errors = {};
       showErrors(form, errors, { focus: false });
       title.textContent = vehicle ? `Edit ${formatPlate(vehicle.plate)}` : 'Add vehicle';

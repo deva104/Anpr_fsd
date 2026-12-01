@@ -11,6 +11,7 @@ import { createAuthRouter } from './routes/auth.js';
 import { createAuditRouter } from './routes/audit.js';
 import { createDevicesRouter } from './routes/devices.js';
 import { createEventsRouter, createSnapshotsRouter, EXPORT_MAX_ROWS } from './routes/events.js';
+import { createLookupRouter } from './routes/lookup.js';
 import { createStatsRouter } from './routes/stats.js';
 import { createVehiclesRouter } from './routes/vehicles.js';
 
@@ -70,6 +71,7 @@ export function createApp({
   app.use('/api/audit', createAuditRouter({ audit }));
   app.use('/api/events', createEventsRouter({ db, audit, gate, broadcast, now, exportMaxRows }));
   app.use('/api/stats', createStatsRouter({ db, now }));
+  app.use('/api/lookup', createLookupRouter({ db, now }));
   app.use('/api/vehicles', createVehiclesRouter({ db, audit }));
   app.use('/api', createDevicesRouter({ db, gate, audit, broadcast }));
   app.use('/snapshots', createSnapshotsRouter({ snapshotDir }));

@@ -1,15 +1,17 @@
-// GET /api/events?plate=&decision=&device=&from=&to=&pending=&page=&size=   (logged in)
+// GET /api/events?plate=&decision=&device=&from=&to=&pending=&order=&page=&size=  (logged in)
 // GET /api/events/export.csv?  the same filters, every matching row         (admin)
 // GET /api/events/:id                                                       (logged in)
 // PATCH /api/events/:id/resolve {action: 'approve'|'deny'}                  (logged in)
+// POST /api/events/:id/notes {text}                                         (logged in)
 // GET /snapshots/:file                                                      (logged in)
 import express from 'express';
 import { requireLogin, requireRole } from '../auth.js';
 import { AUDIT } from '../audit.js';
 import { csvRow, UTF8_BOM } from '../csv.js';
 import { nowSeconds, transaction } from '../db.js';
-import { EVENT_VIEW_SELECT, getEventView } from '../pipeline/event-view.js';
+import { attachNotes, EVENT_VIEW_SELECT, getEventView } from '../pipeline/event-view.js';
 import { normalizePlate } from '../pipeline/normalize.js';
+import { badRequest, FieldError, text } from './fields.js';
 import { DAY_SECONDS, istDateTime, istDay, istDayStart, queryInt } from './query.js';
 
 const DECISIONS = new Set(['allowed', 'blocked', 'expired', 'review', 'unknown']);
@@ -18,6 +20,9 @@ const NEEDS_GUARD = ['review', 'unknown', 'expired'];
 const DEFAULT_SIZE = 25;
 const MAX_SIZE = 200;
 const FILTER_KEYS = ['plate', 'decision', 'device', 'from', 'to', 'pending'];
+// newest: the feed and History. oldest: the review queue, longest-waiting car first.
+const ORDERS = { newest: 'DESC', oldest: 'ASC' };
+export const NOTE_MAX_LENGTH = 200;
 // Far more than a gate sees in a year of one lane, and still a file Excel opens quickly.
 export const EXPORT_MAX_ROWS = 100_000;
 
@@ -89,8 +94,11 @@ export function parseEventFilters(query) {
   const size = queryInt(query.size, DEFAULT_SIZE, 1, MAX_SIZE);
   if (page === null || size === null) return { error: `page must be 1 or more and size 1 to ${MAX_SIZE}` };
 
+  const order = query.order === undefined || query.order === '' ? 'newest' : query.order;
+  if (!Object.hasOwn(ORDERS, order)) return { error: 'order must be newest or oldest' };
+
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-  return { where, params, page, size, from, to };
+  return { where, params, page, size, from, to, direction: ORDERS[order] };
 }
 
 // One spreadsheet column per entry: [heading, value from the export row].
@@ -155,11 +163,12 @@ export function createEventsRouter({
   router.get('/', requireLogin, (req, res) => {
     const filters = parseEventFilters(req.query);
     if (filters.error) return res.status(400).json({ error: filters.error });
-    const { where, params, page, size } = filters;
+    const { where, params, page, size, direction } = filters;
     const total = db.prepare(`SELECT COUNT(*) AS n FROM events e ${where}`).get(...params).n;
-    const items = db.prepare(`${EVENT_VIEW_SELECT} ${where} ORDER BY e.received_at DESC, e.id DESC LIMIT ? OFFSET ?`)
+    // direction is 'ASC' or 'DESC' from the ORDERS table above, never text from the request.
+    const rows = db.prepare(`${EVENT_VIEW_SELECT} ${where} ORDER BY e.received_at ${direction}, e.id ${direction} LIMIT ? OFFSET ?`)
       .all(...params, size, (page - 1) * size);
-    res.json({ items, page, size, total });
+    res.json({ items: attachNotes(db, rows), page, size, total });
   });
 
   // Before /:id, which would otherwise take "export.csv" as an id.
@@ -233,9 +242,34 @@ export function createEventsRouter({
     res.json({ event: view });
   });
 
+  // A guard's short note on an event ("Driver showed ID", "Called flat B-101"). Notes are
+  // added, never edited, so the record of what was said stays as it was.
+  router.post('/:id/notes', requireLogin, express.json({ limit: '2kb' }), (req, res) => {
+    const id = queryInt(req.params.id, null, 1, Number.MAX_SAFE_INTEGER);
+    const event = id === null ? null : getEventView(db, id);
+    if (!event) return res.status(404).json({ error: 'event not found' });
+    let note;
+    try {
+      note = text(req.body?.text, 'text', { label: 'Note', max: NOTE_MAX_LENGTH, required: true });
+    } catch (err) {
+      if (err instanceof FieldError) return badRequest(res, err);
+      throw err;
+    }
+    const createdAt = now();
+    const noteId = transaction(db, () => {
+      const newId = Number(db.prepare('INSERT INTO event_notes (event_id, user_id, text, created_at) VALUES (?, ?, ?, ?)')
+        .run(id, req.user.id, note, createdAt).lastInsertRowid);
+      audit.write({ userId: req.user.id, action: AUDIT.EVENT_NOTE, entity: 'event', entityId: id, details: { plate: event.plate, text: note } });
+      return newId;
+    });
+    const added = { id: noteId, text: note, created_at: createdAt, user_id: req.user.id, username: req.user.username };
+    broadcast('event:note', { eventId: id, note: added });
+    res.status(201).json({ note: added });
+  });
+
   router.get('/:id', requireLogin, (req, res) => {
     const id = queryInt(req.params.id, null, 1, Number.MAX_SAFE_INTEGER);
-    const event = id === null ? undefined : db.prepare(`${EVENT_VIEW_SELECT} WHERE e.id = ?`).get(id);
+    const event = id === null ? undefined : getEventView(db, id);
     if (!event) return res.status(404).json({ error: 'event not found' });
     const { meta } = db.prepare('SELECT meta FROM events WHERE id = ?').get(id);
     res.json({ event: { ...event, meta: meta === null ? null : JSON.parse(meta) } });
