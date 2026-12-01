@@ -105,6 +105,8 @@ side to show that everything is live.
    and the item leaves the queue in **both** windows.
 4. **A real camera input.** In the simulator, tick *Send as camera* and paste the token the
    seed printed. The read now goes through the camera route (`/ingest/http/<token>`).
+   The seed prints the token only when it creates the camera; if you no longer have it, run
+   `npm run seed -- --rotate-token` for a new one (or use *Rotate token* on the Devices page).
 5. **Plug in a new camera (admin).** *Devices*, then *Add device*: name "Back gate camera",
    input type *Generic HTTP (JSON)*, direction OUT. Copy the camera URL from the dialog
    (it is shown only once). In a terminal:
@@ -116,7 +118,10 @@ side to show that everything is live.
    The read appears on the Live Gate at once, with a new "Back gate camera" lane.
    `node tools/fake-camera.js "<url>" --burst 10` sends ten random plates.
 6. **Vehicles (admin).** Add a vehicle, or *Block* KA05MG1909, then send it from the
-   simulator again: the very next read uses the change. Wrong plates are caught in the form.
+   simulator again: the next read uses the change. (Wait 30 s after that plate's last read
+   on the same lane, or pick another device in the simulator; otherwise the read merges into
+   the earlier event as a repeat.) Wrong plates are caught in the form, and a plate that is
+   already registered is refused however it is typed.
 7. **History.** Click a stat card to open the History page with that filter. Change the
    filters: the address bar keeps them, so the view can be bookmarked. *Export CSV* (admin)
    downloads the same rows as a file that opens in Excel.
@@ -334,8 +339,9 @@ Errors are always JSON `{ "error": "message" }` (form errors add `"field"`).
 npm test       # unit + API tests: decide rules, normalising, adapters, pipeline, auth,
                # WebSocket, vehicles, devices, stats, CSV export, resolve, frontend rules
 npm run e2e    # starts the real server on a free port with a temporary database and walks
-               # the demo: scenarios, live updates, a new camera via fake-camera.js,
-               # a guard decision, stats, history, CSV export, audit log, logout
+               # the demo: scenarios, live updates, the vehicle registry, a new camera via
+               # fake-camera.js (then disabled and its token rotated), a guard approving and
+               # denying, stats, history, CSV export, audit log, logout
 ```
 
 The API tests run the real app against an in-memory database with a fake clock. The e2e
@@ -367,7 +373,7 @@ Browser features used, and where to find them:
 | Web Audio API (OscillatorNode) | `js/alarm.js` (blocked vehicle beep) |
 | Clipboard API | `js/pages/device-dialogs.js` (copy camera URL / token) |
 | localStorage / sessionStorage | alarm mute; simulator camera token |
-| URLSearchParams + history.pushState | History filters, Vehicles search, Audit page |
+| URLSearchParams + history.pushState / replaceState | History filters and pages, Vehicles search, Audit page |
 | Intl.DateTimeFormat (`en-IN`, `Asia/Kolkata`) | `js/ui.js` |
 | Map / Set, destructuring, template literals | throughout |
 | Blob + object URL download | History CSV export |

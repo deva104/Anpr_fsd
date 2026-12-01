@@ -5,7 +5,7 @@ import { api } from '../api.js';
 import { connectLive } from '../ws.js';
 import { initNav } from '../nav.js';
 import { createAlarm } from '../alarm.js';
-import { DECISION_LABEL, badge, confirmDialog, deviceStatus, el, formatTime, plateBox, toast } from '../ui.js';
+import { DECISION_LABEL, badge, confirmDialog, debounce, deviceStatus, el, formatTime, plateBox, toast } from '../ui.js';
 import { initSimulator } from './live-simulator.js';
 import { initTodayStats } from './live-stats.js';
 
@@ -48,11 +48,16 @@ const unique = (ids) => [...new Set(ids)];
 
 /* ---------- State changes ---------- */
 
-/** Store an event (new or changed) and keep the feed, queue and queue count consistent. */
-function applyEvent(event, { isNew = false } = {}) {
+/**
+ * Store an event (new or changed) and keep the feed, queue and queue count consistent.
+ * justResolved: the event was waiting for a guard until a moment ago. Needed when this tab
+ * never loaded it (beyond the first 50 in the queue), so the count still goes down.
+ */
+function applyEvent(event, { isNew = false, justResolved = false } = {}) {
   const before = state.events.get(event.id);
-  // An update to an event we never saw: assume its pending state did not change.
-  const wasPending = before ? isPending(before) : !isNew && isPending(event);
+  // An update to an event we never saw: assume its pending state did not change, unless it
+  // was just resolved, which only ever happens to a waiting event.
+  const wasPending = before ? isPending(before) : justResolved || (!isNew && isPending(event));
   state.events.set(event.id, event);
 
   if (isNew || state.feed.includes(event.id)) {
@@ -68,6 +73,26 @@ function applyEvent(event, { isNew = false } = {}) {
 
   forgetUnused();
 }
+
+/**
+ * After items leave the queue, show the next waiting ones (only the newest 50 are loaded).
+ * Events this tab already holds are kept as they are: they may be newer than the reply.
+ */
+async function refillQueue() {
+  const queue = await api(`/api/events?pending=1&size=${QUEUE_SIZE}`);
+  for (const event of queue.items) if (!state.events.has(event.id)) state.events.set(event.id, event);
+  state.queue = unique([...state.queue, ...queue.items.map((e) => e.id)])
+    .filter((id) => isPending(state.events.get(id)))
+    .sort(byNewest)
+    .slice(0, QUEUE_SIZE);
+  state.queueTotal = Math.max(queue.total, state.queue.length);
+  forgetUnused();
+  renderQueue();
+}
+const refillQueueSoon = debounce(() => {
+  refillQueue().catch((err) => toast(`Could not reload the review queue: ${err.message}`, { kind: 'error' }));
+}, 300);
+const queueNeedsRefill = () => state.queue.length < Math.min(QUEUE_SIZE, state.queueTotal);
 
 /** Drop events that are no longer in the feed, the queue or the latest panel. */
 function forgetUnused() {
@@ -150,7 +175,8 @@ function renderLatest() {
     ['Event', `#${event.id}`],
   );
   if (event.resolved_action) {
-    rows.push(['Resolved', `${event.resolved_action === 'approve' ? 'Approved' : 'Denied'} at ${formatTime(event.resolved_at)}`]);
+    const by = event.resolved_by_name ? ` by ${event.resolved_by_name}` : '';
+    rows.push(['Resolved', `${event.resolved_action === 'approve' ? 'Approved' : 'Denied'}${by} at ${formatTime(event.resolved_at)}`]);
   }
   const details = el('dl', { className: 'details' }, rows.flatMap(([term, value]) => [el('dt', {}, term), el('dd', {}, value)]));
 
@@ -242,11 +268,32 @@ async function resolve(id, action) {
   const confirmed = await confirmDialog(question, { confirmLabel: action === 'approve' ? 'Approve' : 'Deny', danger: action === 'deny' });
   if (!confirmed) return;
   try {
-    await api(`/api/events/${id}/resolve`, { method: 'PATCH', body: { action } });
-    // The queue updates from the event:resolved message, in this tab and every other one.
+    const reply = await api(`/api/events/${id}/resolve`, { method: 'PATCH', body: { action } });
+    // Every other tab updates from the event:resolved message; this one uses the reply too,
+    // so it is right even if its WebSocket is reconnecting at this moment.
+    onResolved(reply.event);
   } catch (err) {
-    toast(`Could not ${action} ${event.plate}: ${err.message}`, { kind: 'error' });
+    // 409 with the event: another guard was quicker; show their decision here.
+    if (err.status === 409 && err.data?.event) onResolved(err.data.event);
+    toast(`Could not ${action} ${event.plate}: ${err.message}`, { kind: err.status === 409 ? 'warn' : 'error' });
   }
+}
+
+// Event ids whose resolution this tab has already counted. The clicking tab gets the same
+// resolution twice (its own reply and the broadcast), and the event may already have been
+// dropped from memory by then, so the id is remembered here instead.
+const countedResolutions = new Set();
+
+/** A resolved event, from this tab's own reply or another tab's event:resolved message. */
+function onResolved(event) {
+  if (countedResolutions.has(event.id)) {
+    if (state.events.has(event.id)) state.events.set(event.id, event);
+  } else {
+    countedResolutions.add(event.id);
+    applyEvent(event, { justResolved: true });
+  }
+  renderAll();
+  if (queueNeedsRefill()) refillQueueSoon();
 }
 
 function soundAlarm(event) {
@@ -332,10 +379,7 @@ function listen(live) {
     if (event.decision === 'blocked' && !wasBlocked) soundAlarm(event);
   });
 
-  live.on('event:resolved', (event) => {
-    applyEvent(event);
-    renderAll();
-  });
+  live.on('event:resolved', onResolved);
 
   live.on('gate:state', (barrier) => {
     state.barriers.set(barrier.deviceId, barrier);

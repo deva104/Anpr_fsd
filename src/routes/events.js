@@ -7,7 +7,7 @@ import express from 'express';
 import { requireLogin, requireRole } from '../auth.js';
 import { AUDIT } from '../audit.js';
 import { csvRow, UTF8_BOM } from '../csv.js';
-import { nowSeconds } from '../db.js';
+import { nowSeconds, transaction } from '../db.js';
 import { EVENT_VIEW_SELECT, getEventView } from '../pipeline/event-view.js';
 import { normalizePlate } from '../pipeline/normalize.js';
 import { DAY_SECONDS, istDateTime, istDay, istDayStart, queryInt } from './query.js';
@@ -202,22 +202,35 @@ export function createEventsRouter({
     const action = req.body?.action;
     if (action !== 'approve' && action !== 'deny') return res.status(400).json({ error: 'action must be approve or deny' });
     if (!NEEDS_GUARD.includes(event.decision)) {
-      return res.status(409).json({ error: `a ${event.decision} event was settled by the gate and cannot be resolved` });
+      // "an allowed event", "a blocked event"
+      const article = /^[aeiou]/.test(event.decision) ? 'an' : 'a';
+      return res.status(409).json({ error: `${article} ${event.decision} event was settled by the gate and cannot be resolved` });
     }
 
-    const resolvedAt = now();
-    if (resolveEvent.run(action, req.user.id, resolvedAt, id, ...NEEDS_GUARD).changes === 0) {
-      const by = getEventView(db, id);
-      return res.status(409).json({ error: `already ${by.resolved_action === 'approve' ? 'approved' : 'denied'} by ${by.resolved_by_name ?? 'another user'}`, event: by });
-    }
-    gate?.command({ eventId: id, deviceId: event.device_id, action: action === 'approve' ? 'open' : 'deny', trigger: 'guard', userId: req.user.id });
-    audit.write({
-      userId: req.user.id, action: AUDIT.EVENT_RESOLVE, entity: 'event', entityId: id,
-      details: { plate: event.plate, decision: event.decision, action },
+    // The decision and its audit row are stored together or not at all: an approval with no
+    // audit entry (or the other way round) can never exist.
+    const resolved = transaction(db, () => {
+      if (resolveEvent.run(action, req.user.id, now(), id, ...NEEDS_GUARD).changes === 0) return false;
+      audit.write({
+        userId: req.user.id, action: AUDIT.EVENT_RESOLVE, entity: 'event', entityId: id,
+        details: { plate: event.plate, decision: event.decision, action },
+      });
+      return true;
     });
-    const resolved = getEventView(db, id);
-    broadcast('event:resolved', resolved);
-    res.json({ event: resolved });
+    if (!resolved) {
+      // Another guard was quicker. The reply carries the event, so this browser can catch up.
+      const by = getEventView(db, id);
+      return res.status(409).json({
+        error: `already ${by.resolved_action === 'approve' ? 'approved' : 'denied'} by ${by.resolved_by_name ?? 'another user'}`,
+        event: by,
+      });
+    }
+
+    // Then, like the pipeline: tell every browser, and drive the barrier.
+    const view = getEventView(db, id);
+    broadcast('event:resolved', view);
+    gate?.command({ eventId: id, deviceId: event.device_id, action: action === 'approve' ? 'open' : 'deny', trigger: 'guard', userId: req.user.id });
+    res.json({ event: view });
   });
 
   router.get('/:id', requireLogin, (req, res) => {

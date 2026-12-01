@@ -38,6 +38,9 @@ test('approve opens the gate, is stored, audited and reaches every browser', asy
   assert.equal(event.decision, 'unknown'); // the gate's own decision is kept; the guard's is beside it
 
   assert.deepEqual(commands(s).at(-1), { event_id: ids.unknown, device_id: DEVICES.camera, action: 'open', trigger: 'guard', user_id: USERS.guard });
+  // Like the pipeline: browsers hear about the decision first, then the barrier moves.
+  const order = s.messages.map((m) => m.type).filter((type) => type === 'event:resolved' || type === 'gate:command');
+  assert.deepEqual(order.slice(-2), ['event:resolved', 'gate:command']);
   for (const { messages } of tabs) {
     const resolved = await waitFor(() => messages.find((m) => m.type === 'event:resolved'), 1000, 'event:resolved');
     assert.deepEqual([resolved.data.id, resolved.data.resolved_action], [ids.unknown, 'approve']);
@@ -80,7 +83,7 @@ test('the gate\'s own decisions, bad actions, unknown events and anonymous users
   const { s, ids, resolve } = await setup(t);
   const settled = await resolve(ids.allowed, 'deny');
   assert.equal(settled.status, 409);
-  assert.match(settled.body.error, /allowed event was settled by the gate/);
+  assert.equal(settled.body.error, 'an allowed event was settled by the gate and cannot be resolved');
   for (const action of ['open', '', undefined]) assert.equal((await resolve(ids.unknown, action)).status, 400, String(action));
   for (const id of [999, 'abc']) assert.equal((await resolve(id, 'approve')).status, 404, String(id));
   assert.equal((await resolve(ids.unknown, 'approve', {})).status, 401);

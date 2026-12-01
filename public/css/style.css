@@ -541,6 +541,6 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
 .audit-table td.col-details { white-space: normal; overflow-wrap: anywhere; min-width: 240px; }
 
 @media (max-width: 640px) {
-  .audit-table td.col-time { white-space: normal; }
-  .audit-table td.col-details { min-width: 180px; }
+  /* Every cell may wrap, so the details (the useful part) fit beside the short columns. */
+  .audit-table td, .audit-table td.col-details { white-space: normal; min-width: 0; }
 }

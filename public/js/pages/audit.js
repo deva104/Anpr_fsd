@@ -3,7 +3,7 @@
 // turned into a readable sentence here; all of it is inserted as text, never as HTML.
 import { api } from '../api.js';
 import { initNav } from '../nav.js';
-import { el, formatTime, toast } from '../ui.js';
+import { el, formatDate, formatTime, toast } from '../ui.js';
 
 const PAGE_SIZE = 50;
 
@@ -30,11 +30,19 @@ const ACTION_LABEL = {
   'events.export': 'Exported CSV',
 };
 
-const show = (value) => (value === null || value === '' ? '(none)' : String(value));
+// Pass dates are stored as epoch seconds; show them as days, like the Vehicles page.
+const DATE_FIELDS = new Set(['valid_from', 'valid_until']);
 
-/** "status: allowed -> blocked; flat: (none) -> A-503" */
+function show(field, value) {
+  if (value === null || value === '') return '(none)';
+  return DATE_FIELDS.has(field) && typeof value === 'number' ? formatDate(value) : String(value);
+}
+
+/** "status: allowed -> blocked; valid_until: (none) -> 31 Dec 2026" */
 function describeChanges(changes = {}) {
-  return Object.entries(changes).map(([field, [before, after]]) => `${field}: ${show(before)} -> ${show(after)}`).join('; ');
+  return Object.entries(changes)
+    .map(([field, [before, after]]) => `${field}: ${show(field, before)} -> ${show(field, after)}`)
+    .join('; ');
 }
 
 /** One readable line per kind of entry; anything unknown falls back to key: value pairs. */
