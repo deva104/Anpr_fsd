@@ -81,6 +81,15 @@ export function createApp({
     res.status(404).json({ error: 'not found' });
   });
 
+  // Any other unknown address: a person's browser gets the 404 page in the normal page shell,
+  // anything else (a camera, a script) gets JSON.
+  app.use((req, res) => {
+    if ((req.method === 'GET' || req.method === 'HEAD') && req.accepts(['html', 'json']) === 'html') {
+      return res.status(404).sendFile('404.html', { root: config.publicDir });
+    }
+    res.status(404).json({ error: 'not found' });
+  });
+
   // Last-resort error handler: JSON only, and never a stack trace to the client.
   app.use((err, req, res, next) => {
     if (res.headersSent) return next(err);

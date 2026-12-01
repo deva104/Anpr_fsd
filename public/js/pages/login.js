@@ -1,8 +1,9 @@
-// Login page: send the form, show errors inline, then go back to the page that sent us here.
+// Login page: check the form, send it, show problems in the error summary, then go back to
+// the page that sent us here.
 import { api } from '../api.js';
+import { showErrors } from '../ui.js';
 
 const form = document.querySelector('#login-form');
-const errorBox = document.querySelector('#login-error');
 const submit = form.querySelector('button[type="submit"]');
 
 /** Where to go after logging in: the ?next= page, but only if it is on this site. */
@@ -14,11 +15,6 @@ function nextPage() {
   return target.origin === location.origin && target.pathname !== '/login.html' ? target.pathname + target.search : '/';
 }
 
-function showError(message) {
-  errorBox.textContent = message;
-  errorBox.hidden = false;
-}
-
 // Already logged in (for example from another tab)? Skip the form.
 api('/api/auth/me', { redirectOn401: false })
   .then(() => location.replace(nextPage()))
@@ -26,16 +22,20 @@ api('/api/auth/me', { redirectOn401: false })
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
-  errorBox.hidden = true;
   const { username, password } = Object.fromEntries(new FormData(form));
+  const errors = {};
+  if (!username.trim()) errors.username = 'Enter your username.';
+  if (!password) errors.password = 'Enter your password.';
+  if (!showErrors(form, errors)) return;
+
   submit.disabled = true;
   try {
     await api('/api/auth/login', { method: 'POST', body: { username, password }, redirectOn401: false });
     location.assign(nextPage());
   } catch (err) {
-    showError(err.status === 401 ? 'Wrong username or password.' : err.message);
     form.elements.password.value = '';
-    form.elements.password.focus();
+    // 401 does not say which of the two was wrong, on purpose; 429 is the rate limit.
+    showErrors(form, { '': err.status === 401 ? 'Wrong username or password. Check both and try again.' : err.message });
   } finally {
     submit.disabled = false;
   }

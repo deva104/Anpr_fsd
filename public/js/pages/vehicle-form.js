@@ -1,10 +1,11 @@
 // The add / edit vehicle form, in a native <dialog>. Each field is checked in the browser
-// with the same plate rules the server uses (plates.js); a problem is set on the input with
-// setCustomValidity() and written under it. If the server still refuses (a plate someone
-// else registered a moment ago gets 409), its message goes under the field it names.
+// with the same plate rules the server uses (plates.js). Problems are shown with the shared
+// error summary (showErrors in ui.js): a "There is a problem" box linking to each field, and
+// the message under the field. If the server still refuses (a plate someone else registered
+// a moment ago gets 409), its message goes under the field it names.
 import { api } from '../api.js';
 import { isRegistryPlate, normalizePlate } from '../plates.js';
-import { formatPlate, toDateInput } from '../ui.js';
+import { formatPlate, showErrors, toDateInput } from '../ui.js';
 
 const PHONE = /^\+?\d{7,15}$/;
 
@@ -34,36 +35,27 @@ const CHECKS = {
 export function createVehicleForm({ dialog, onSaved }) {
   const form = dialog.querySelector('form');
   const title = dialog.querySelector('h2');
-  const formError = dialog.querySelector('.form-error');
   const saveButton = dialog.querySelector('button[type="submit"]');
   const inputs = [...form.elements].filter((element) => element.name);
 
-  // Closure state: which vehicle is open, and its values when the form was filled in.
+  // Closure state: which vehicle is open, its values when the form was filled in, and the
+  // problems shown right now (field name -> message).
   let editing = null;
   let initial = {};
+  let errors = {};
 
-  // Every input has a message box with its id plus "-error", linked by aria-describedby.
-  const errorBox = (input) => document.getElementById(`${input.id}-error`);
-
-  function showError(input, message) {
-    input.setCustomValidity(message);
-    if (message) input.setAttribute('aria-invalid', 'true');
-    else input.removeAttribute('aria-invalid');
-    errorBox(input).textContent = message;
-  }
-
-  /** Check one field and show the result. Returns true when it is fine. */
-  function checkField(input) {
-    const check = CHECKS[input.name];
+  /** The message for one field: '' when it is fine. */
+  function problemWith(input) {
     // A half-typed date has an empty .value but validity.badInput set.
-    const message = input.validity.badInput ? 'Enter a complete date or clear the field.' : (check?.(input.value, form) ?? '');
-    showError(input, message);
-    return message === '';
+    if (input.validity.badInput) return 'Enter a complete date or clear the field.';
+    return CHECKS[input.name]?.(input.value, form) ?? '';
   }
 
-  function showFormError(message) {
-    formError.textContent = message;
-    formError.hidden = !message;
+  /** Re-check one field and update what is shown, without moving focus. */
+  function recheck(input) {
+    errors = { ...errors, [input.name]: problemWith(input) };
+    delete errors[''];
+    showErrors(form, errors, { focus: false });
   }
 
   const currentValues = () => Object.fromEntries(new FormData(form));
@@ -72,21 +64,19 @@ export function createVehicleForm({ dialog, onSaved }) {
   // away as soon as it is fixed but nobody is told off halfway through typing.
   form.addEventListener('input', (event) => {
     const input = event.target;
-    if (input.getAttribute('aria-invalid') === 'true') checkField(input);
-    if (input.name === 'valid_from' && form.elements.valid_until.value) checkField(form.elements.valid_until);
+    if (input.getAttribute('aria-invalid') === 'true') recheck(input);
+    if (input.name === 'valid_from' && form.elements.valid_until.value) recheck(form.elements.valid_until);
   });
   // Leaving a changed field checks it fully.
-  form.addEventListener('change', (event) => checkField(event.target));
+  form.addEventListener('change', (event) => {
+    if (event.target.name) recheck(event.target);
+  });
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    showFormError('');
     // Check every field (not stopping at the first) so all problems show at once.
-    const results = inputs.map(checkField);
-    if (results.includes(false)) {
-      form.querySelector('[aria-invalid="true"]').focus();
-      return;
-    }
+    errors = Object.fromEntries(inputs.map((input) => [input.name, problemWith(input)]));
+    if (!showErrors(form, errors)) return;
 
     const values = currentValues();
     let body = values;
@@ -109,14 +99,10 @@ export function createVehicleForm({ dialog, onSaved }) {
       dialog.close();
       onSaved(vehicle, { isNew });
     } catch (err) {
-      const field = err.data?.field;
-      const input = field ? form.elements[field] : null;
-      if (input) {
-        showError(input, err.message);
-        input.focus();
-      } else {
-        showFormError(err.status === 403 ? 'Only an admin can change vehicles.' : err.message);
-      }
+      const field = err.data?.field && form.elements[err.data.field] ? err.data.field : '';
+      const message = err.status === 403 ? 'Only an admin can change vehicles.' : err.message;
+      errors = { [field]: message };
+      showErrors(form, errors);
     } finally {
       saveButton.disabled = false;
     }
@@ -129,8 +115,8 @@ export function createVehicleForm({ dialog, onSaved }) {
     open(vehicle = null) {
       editing = vehicle;
       form.reset();
-      inputs.forEach((input) => showError(input, ''));
-      showFormError('');
+      errors = {};
+      showErrors(form, errors, { focus: false });
       title.textContent = vehicle ? `Edit ${formatPlate(vehicle.plate)}` : 'Add vehicle';
       if (vehicle) {
         const { elements } = form;

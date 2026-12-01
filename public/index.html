@@ -1,14 +1,15 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-IN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Live Gate - Gate Console</title>
+  <title>Live Gate · Gate Console</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/css/style.css">
   <script type="module" src="/js/pages/live.js"></script>
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to main content</a>
   <header class="site-header">
     <a class="brand" href="/">Gate Console</a>
     <nav aria-label="Main">
@@ -26,17 +27,17 @@
     </div>
   </header>
 
-  <main>
+  <main id="main" tabindex="-1">
     <h1 class="visually-hidden">Live Gate</h1>
 
     <section class="gate-bar" aria-label="Gate lanes">
-      <ul class="lanes" id="lanes"></ul>
-      <p class="conn" id="conn" role="status" data-state="connecting">Connecting...</p>
+      <ul class="lanes" id="lanes" aria-busy="true"></ul>
+      <p class="conn" id="conn" role="status" data-state="connecting">Connecting…</p>
     </section>
 
     <section aria-labelledby="stats-title">
       <h2 id="stats-title" class="visually-hidden">Today</h2>
-      <ul class="stats" id="stats"></ul>
+      <ul class="stats" id="stats" aria-busy="true"></ul>
     </section>
 
     <div class="live-grid">
@@ -44,10 +45,13 @@
         <section id="latest" class="panel" aria-labelledby="latest-title">
           <div class="panel-head">
             <h2 id="latest-title">Latest vehicle</h2>
-            <button type="button" id="mute" aria-pressed="false">Mute alarm</button>
+            <div class="toggles">
+              <button type="button" id="mute" class="guard-action" aria-pressed="false">Mute alarm</button>
+              <button type="button" id="announce" class="guard-action" aria-pressed="true">Screen-reader announcements</button>
+            </div>
           </div>
-          <div id="latest-body" class="latest-body">
-            <p class="empty">Loading...</p>
+          <div id="latest-body" class="latest-body" aria-busy="true">
+            <p class="empty">Loading…</p>
           </div>
         </section>
 
@@ -58,7 +62,8 @@
               <a href="/history.html">Full history</a></span>
           </div>
           <div class="table-wrap">
-            <table class="feed-table">
+            <table class="feed-table" id="feed-table" aria-busy="true">
+              <caption class="visually-hidden">Live feed: the last 25 reads, newest first</caption>
               <thead>
                 <tr>
                   <th scope="col">Time</th>
@@ -80,8 +85,8 @@
           <div class="panel-head">
             <h2 id="review-title">Awaiting review <span id="review-count">(0)</span></h2>
           </div>
-          <ul class="queue" id="queue"></ul>
-          <p class="empty" id="queue-empty">Nothing to review.</p>
+          <ul class="queue" id="queue" aria-labelledby="review-title" aria-busy="true"></ul>
+          <p class="empty" id="queue-empty" hidden>Nothing to review. Reads that need a guard (review, unknown, expired pass) appear here.</p>
         </section>
 
         <section id="simulator" class="panel" aria-labelledby="sim-title">
@@ -92,10 +97,12 @@
 
           <div class="presets" id="presets" role="group" aria-label="Preset scenarios"></div>
 
-          <form id="sim-form" class="sim-form" autocomplete="off">
+          <form id="sim-form" class="sim-form" autocomplete="off" novalidate aria-labelledby="sim-title">
             <div class="field wide">
               <label for="sim-plate">Plate</label>
-              <input id="sim-plate" name="plate" required maxlength="20" spellcheck="false" placeholder="KA05MG1909">
+              <input id="sim-plate" name="plate" required maxlength="20" spellcheck="false" autocapitalize="characters"
+                     placeholder="KA05MG1909" aria-describedby="sim-plate-error">
+              <span class="field-error" id="sim-plate-error"></span>
             </div>
             <div class="field wide">
               <label for="sim-confidence">Confidence</label>
@@ -118,16 +125,17 @@
             </div>
             <fieldset class="wide camera-mode">
               <legend>Input path</legend>
-              <label><input type="checkbox" id="sim-as-camera" name="asCamera"> Send as camera (generic-http, with a device token)</label>
+              <label for="sim-as-camera" class="check"><input type="checkbox" id="sim-as-camera" name="asCamera"> Send as camera (generic-http, with a device token)</label>
               <div class="field" id="sim-token-field" hidden>
                 <label for="sim-token">Camera token</label>
                 <input id="sim-token" name="cameraToken" spellcheck="false" autocomplete="off"
-                       placeholder="Token shown when the camera device was created">
-                <span class="muted small">Kept for this browser tab only. The read goes to the device this token belongs to.</span>
+                       placeholder="Token shown when the camera device was created" aria-describedby="sim-token-hint sim-token-error">
+                <span class="muted small" id="sim-token-hint">Kept for this browser tab only. The read goes to the device this token belongs to.</span>
+                <span class="field-error" id="sim-token-error"></span>
               </div>
             </fieldset>
             <div class="sim-buttons wide">
-              <button type="submit" class="primary">Send read</button>
+              <button type="submit" class="primary guard-action">Send read</button>
               <button type="button" id="sim-random">Random vehicle</button>
             </div>
           </form>
@@ -139,11 +147,32 @@
             <h2 id="chart-title">Vehicles per hour today</h2>
             <span class="muted small">India time</span>
           </div>
-          <canvas id="hourly-chart" class="chart" role="img" aria-label="Vehicles per hour today"></canvas>
+          <canvas id="hourly-chart" class="chart" role="img" aria-label="Vehicles per hour today: loading"></canvas>
           <p class="muted small chart-summary" id="chart-summary"></p>
+          <details class="chart-table">
+            <summary>Show as table</summary>
+            <div class="table-wrap">
+              <table id="hourly-table" aria-busy="true">
+                <caption>Vehicles per hour today (India time)</caption>
+                <thead>
+                  <tr><th scope="col">Hour</th><th scope="col" class="num">Vehicles</th></tr>
+                </thead>
+                <tbody id="hourly-body"></tbody>
+              </table>
+            </div>
+          </details>
         </section>
       </div>
     </div>
   </main>
+
+  <footer class="site-footer">
+    <p>Gate Console</p>
+    <ul aria-label="About">
+      <!-- Hidden until these pages exist (later phases). -->
+      <li hidden><a href="/privacy.html">Privacy notice</a></li>
+      <li hidden><a href="/#shortcuts">Keyboard shortcuts</a></li>
+    </ul>
+  </footer>
 </body>
 </html>

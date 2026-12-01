@@ -6,7 +6,9 @@
 import { api } from '../api.js';
 import { initNav } from '../nav.js';
 import { connectLive } from '../ws.js';
-import { confirmDialog, deviceStatus, el, formatTime, toast } from '../ui.js';
+import {
+  confirmDialog, deviceStatus, el, replaceKeepingFocus, setBusy, setClockOffset, timeEl, toast,
+} from '../ui.js';
 import { createDeviceForm, createSetupDialog } from './device-dialogs.js';
 
 const SEEN_REFRESH_MS = 10_000; // "Online" turns into a plain time without a reload
@@ -15,6 +17,8 @@ const $ = (selector) => document.querySelector(selector);
 const view = {
   body: $('#devices-body'),
   empty: $('#devices-empty'),
+  loading: $('#devices-loading'),
+  table: $('#devices-table'),
   add: $('#add-device'),
   readOnly: $('#read-only'),
   adminHeaders: document.querySelectorAll('.devices-table .col-token, .devices-table .col-actions'),
@@ -31,10 +35,17 @@ const serverNow = () => Date.now() / 1000 + state.clockOffset;
 /* ---------- Loading ---------- */
 
 async function load() {
-  const reply = await api('/api/devices');
-  state.clockOffset = reply.now - Date.now() / 1000;
-  state.devices = new Map(reply.devices.map((device) => [device.id, device]));
-  render();
+  setBusy(view.table, true);
+  try {
+    const reply = await api('/api/devices');
+    state.clockOffset = reply.now - Date.now() / 1000;
+    setClockOffset(state.clockOffset);
+    state.devices = new Map(reply.devices.map((device) => [device.id, device]));
+    render();
+  } finally {
+    setBusy(view.table, false);
+    view.loading.hidden = true;
+  }
 }
 
 function reload() {
@@ -44,11 +55,12 @@ function reload() {
 /* ---------- Rendering ---------- */
 
 function lastSeen(device) {
-  const { status, text } = deviceStatus(device, serverNow());
-  const when = device.last_seen_at === null ? 'Never' : formatTime(device.last_seen_at);
+  const { status } = deviceStatus(device, serverNow());
+  // The dot is decoration; "Online" and the time are the information.
   return [
-    el('span', { className: 'dot', dataset: { status }, title: text, 'aria-hidden': 'true' }),
-    status === 'online' ? `Online, ${when}` : when,
+    el('span', { className: 'dot', dataset: { status }, 'aria-hidden': 'true' }),
+    status === 'online' ? 'Online, ' : null,
+    timeEl(device.last_seen_at),
   ];
 }
 
@@ -93,8 +105,11 @@ function deviceRow(device) {
 }
 
 function render() {
-  view.body.replaceChildren(...[...state.devices.values()].map(deviceRow));
+  replaceKeepingFocus(view.body, [...state.devices.values()].map(deviceRow), 'deviceId');
   view.empty.hidden = state.devices.size > 0;
+  view.empty.replaceChildren(...(state.isAdmin
+    ? ['No devices yet. ', el('button', { type: 'button', onclick: () => form.open() }, 'Add the first device')]
+    : ['No devices yet. An admin adds them on this page.']));
 }
 
 const rowOf = (id) => view.body.querySelector(`tr[data-device-id="${Number(id)}"]`);

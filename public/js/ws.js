@@ -1,10 +1,13 @@
 // Live updates: a WebSocket to /ws that reconnects by itself, plus a small event emitter
 // so pages can subscribe to message types: live.on('event:new', (event) => ...).
 import { api, goToLogin } from './api.js';
+import { setOffline } from './ui.js';
 
 const SESSION_ENDED = 4001;          // the server closed the socket because of logout or expiry
 const FIRST_RETRY_MS = 1000;
 const MAX_RETRY_MS = 10_000;
+// After this many failed attempts in a row (about 3 s) the offline banner explains the pause.
+const BANNER_AFTER_FAILURES = 2;
 
 /** A minimal event emitter. Listeners are kept in a Map of Sets, one Set per event type. */
 export function createEmitter() {
@@ -52,6 +55,7 @@ export function connectLive(path = '/ws') {
 
     socket.addEventListener('open', () => {
       failures = 0;
+      setOffline('live', null);
       live.emit('status', { state: 'live' });
       live.emit('open', { reconnected: connectedBefore });
       connectedBefore = true;
@@ -74,6 +78,9 @@ export function connectLive(path = '/ws') {
       }
       const retryInMs = Math.min(FIRST_RETRY_MS * 2 ** failures, MAX_RETRY_MS);
       failures += 1;
+      if (failures >= BANNER_AFTER_FAILURES) {
+        setOffline('live', 'Live updates are not connected. The page keeps retrying and catches up when the server answers again.');
+      }
       live.emit('status', { state: 'reconnecting', retryInMs });
       setTimeout(retry, retryInMs);
     });

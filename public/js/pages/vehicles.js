@@ -3,7 +3,7 @@
 // changes with 403 anyway, so hiding the buttons is only for a tidy page.
 import { api } from '../api.js';
 import { initNav } from '../nav.js';
-import { badge, confirmDialog, debounce, el, formatDate, plateBox, toast } from '../ui.js';
+import { badge, confirmDialog, debounce, el, formatDate, plateBox, replaceKeepingFocus, setBusy, toast } from '../ui.js';
 import { createVehicleForm } from './vehicle-form.js';
 
 const SEARCH_DELAY_MS = 250;
@@ -15,6 +15,8 @@ const view = {
   count: $('#count'),
   body: $('#vehicles-body'),
   empty: $('#vehicles-empty'),
+  loading: $('#vehicles-loading'),
+  table: $('#vehicles-table'),
   add: $('#add-vehicle'),
   readOnly: $('#read-only'),
   actionsHeader: $('.vehicles-table .col-actions'),
@@ -35,7 +37,16 @@ let latestRequest = 0; // replies to older searches that arrive late are ignored
 async function load() {
   const request = ++latestRequest;
   const q = view.search.value.trim();
-  const reply = await api(`/api/vehicles?${new URLSearchParams(q ? { q } : {})}`);
+  setBusy(view.table, true);
+  let reply;
+  try {
+    reply = await api(`/api/vehicles?${new URLSearchParams(q ? { q } : {})}`);
+  } finally {
+    if (request === latestRequest) {
+      setBusy(view.table, false);
+      view.loading.hidden = true;
+    }
+  }
   if (request !== latestRequest) return;
   state.vehicles = new Map(reply.items.map((vehicle) => [vehicle.id, vehicle]));
   state.total = reply.total;
@@ -99,13 +110,33 @@ function vehicleRow(vehicle) {
   return el('tr', { dataset: { vehicleId: vehicle.id } }, cells);
 }
 
+/** What to say, and offer, when the list is empty: always a next step. */
+function emptyState(q) {
+  if (q) {
+    return [`No vehicle matches "${q}". Check the plate, or `, el('button', {
+      type: 'button',
+      onclick: () => {
+        view.search.value = '';
+        rememberSearch();
+        reload();
+        view.search.focus();
+      },
+    }, 'clear the search')];
+  }
+  if (state.isAdmin) {
+    return ['No vehicles registered yet. ', el('button', { type: 'button', onclick: () => form.open() }, 'Add the first vehicle')];
+  }
+  return ['No vehicles registered yet. An admin adds them on this page.'];
+}
+
 function render() {
   const rows = [...state.vehicles.values()].map(vehicleRow);
-  view.body.replaceChildren(...rows);
+  // Redrawn after every change; keyboard focus stays on the same row and button.
+  replaceKeepingFocus(view.body, rows, 'vehicleId');
 
   const q = view.search.value.trim();
   view.empty.hidden = rows.length > 0;
-  view.empty.textContent = q ? `No vehicle matches "${q}".` : 'No vehicles registered yet.';
+  view.empty.replaceChildren(...emptyState(q));
 
   const shown = rows.length;
   if (state.total > shown) view.count.textContent = `Showing the first ${shown} of ${state.total}. Search to narrow the list.`;

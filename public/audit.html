@@ -1,14 +1,15 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-IN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Audit log - Gate Console</title>
+  <title>Audit log · Gate Console</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/css/style.css">
   <script type="module" src="/js/pages/audit.js"></script>
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to main content</a>
   <header class="site-header">
     <a class="brand" href="/">Gate Console</a>
     <nav aria-label="Main">
@@ -26,7 +27,7 @@
     </div>
   </header>
 
-  <main>
+  <main id="main" tabindex="-1">
     <section class="panel" aria-labelledby="audit-title">
       <div class="panel-head">
         <h1 id="audit-title">Audit log</h1>
@@ -35,7 +36,8 @@
       <p class="small" id="summary" role="status"></p>
 
       <div class="table-wrap">
-        <table class="audit-table">
+        <table class="audit-table" id="audit-table" aria-busy="true">
+          <caption class="visually-hidden">Audit log entries, newest first</caption>
           <thead>
             <tr>
               <th scope="col" class="col-time">Time</th>
@@ -47,7 +49,7 @@
           <tbody id="audit-body"></tbody>
         </table>
       </div>
-      <p class="empty" id="audit-empty" hidden>Nothing recorded yet.</p>
+      <p class="empty" id="audit-empty" hidden>Nothing recorded yet. Logins, changes and guard decisions appear here as they happen.</p>
 
       <nav class="pager" id="pager" aria-label="Pages" hidden>
         <button type="button" data-page="first">First</button>
@@ -58,5 +60,14 @@
       </nav>
     </section>
   </main>
+
+  <footer class="site-footer">
+    <p>Gate Console</p>
+    <ul aria-label="About">
+      <!-- Hidden until these pages exist (later phases). -->
+      <li hidden><a href="/privacy.html">Privacy notice</a></li>
+      <li hidden><a href="/#shortcuts">Keyboard shortcuts</a></li>
+    </ul>
+  </footer>
 </body>
 </html>

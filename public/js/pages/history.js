@@ -4,7 +4,7 @@
 // bookmarked or shared. Admins can download the same filtered list as a CSV file for Excel.
 import { api, goToLogin } from '../api.js';
 import { initNav } from '../nav.js';
-import { badge, debounce, el, formatTime, plateBox, toast } from '../ui.js';
+import { badge, debounce, el, formatTime, plateBox, setBusy, showErrors, timeEl, toast } from '../ui.js';
 
 const FILTERS = ['plate', 'decision', 'device', 'from', 'to', 'pending'];
 const PAGE_SIZES = [25, 50, 100];
@@ -15,7 +15,7 @@ const NEEDS_GUARD = new Set(['review', 'unknown', 'expired']);
 const $ = (selector) => document.querySelector(selector);
 const view = {
   form: $('#filters'),
-  toError: $('#f-to-error'),
+  table: $('#history-table'),
   body: $('#history-body'),
   empty: $('#history-empty'),
   summary: $('#summary'),
@@ -58,7 +58,7 @@ function fillForm(query) {
   elements.device.value = query.device;
   elements.pending.checked = query.pending === '1';
   view.size.value = String(query.size);
-  checkRange();
+  checkRange({ focus: false });
 }
 
 function readForm() {
@@ -73,16 +73,15 @@ function readForm() {
   };
 }
 
-/** "To" before "From" can match nothing: say so on the field instead of asking the server. */
-function checkRange() {
+/**
+ * "To" before "From" can match nothing: say so in the error summary instead of asking the
+ * server. Focus moves to the summary only on Apply, not while a date is being picked.
+ */
+function checkRange({ focus = true } = {}) {
   const { from, to } = view.form.elements;
   // 'YYYY-MM-DD' strings compare in date order.
-  const message = from.value && to.value && to.value < from.value ? 'Must not be before "From".' : '';
-  to.setCustomValidity(message);
-  if (message) to.setAttribute('aria-invalid', 'true');
-  else to.removeAttribute('aria-invalid');
-  view.toError.textContent = message;
-  return message === '';
+  const message = from.value && to.value && to.value < from.value ? '"To" must not be before "From".' : '';
+  return showErrors(view.form, { to: message }, { focus });
 }
 
 /** Show `current`: write it to the address bar (a new history entry unless replace) and load. */
@@ -97,8 +96,8 @@ function go({ replace = false } = {}) {
 }
 
 /** New filters always start again at page 1. */
-function applyFilters({ replace = false } = {}) {
-  if (!checkRange()) return;
+function applyFilters({ replace = false, focusProblems = true } = {}) {
+  if (!checkRange({ focus: focusProblems })) return;
   current = { ...readForm(), page: 1, size: current.size };
   go({ replace });
 }
@@ -112,9 +111,12 @@ async function load() {
   const params = toParams(current, { paging: false });
   params.set('page', String(current.page));
   params.set('size', String(current.size));
+  setBusy(view.table, true);
+  view.summary.textContent = 'Loading…';
   try {
     const reply = await api(`/api/events?${params}`);
     if (request !== latestRequest) return;
+    setBusy(view.table, false);
     lastPage = Math.max(1, Math.ceil(reply.total / reply.size));
     if (current.page > lastPage) {
       // A bookmarked page that no longer exists: show the last one instead.
@@ -125,6 +127,7 @@ async function load() {
     render(reply);
   } catch (err) {
     if (request !== latestRequest || err.status === 401) return;
+    setBusy(view.table, false);
     view.body.replaceChildren();
     view.empty.hidden = true;
     view.pager.hidden = true;
@@ -156,7 +159,7 @@ function imageCell(event) {
 
 function eventRow(event) {
   return el('tr', {},
-    el('td', { className: 'col-time' }, formatTime(event.received_at)),
+    el('td', { className: 'col-time' }, timeEl(event.received_at)),
     el('td', {}, plateBox(event.plate)),
     el('td', {}, badge(event.decision)),
     el('td', { className: 'col-reason' }, event.reason ?? ''),
@@ -231,14 +234,20 @@ view.form.addEventListener('submit', (event) => {
 // Lists, dates and the checkbox apply as soon as they change; the plate applies once typing
 // pauses, replacing the history entry so each keystroke does not become a Back step.
 view.form.addEventListener('change', (event) => {
-  if (event.target.name !== 'plate') applyFilters();
+  if (event.target.name !== 'plate') applyFilters({ focusProblems: false });
 });
-const plateTyped = debounce(() => applyFilters({ replace: true }), TYPING_DELAY_MS);
+const plateTyped = debounce(() => applyFilters({ replace: true, focusProblems: false }), TYPING_DELAY_MS);
 view.form.elements.plate.addEventListener('input', plateTyped);
 
-$('#clear').addEventListener('click', () => {
+function clearFilters() {
   view.form.reset();
   applyFilters();
+}
+$('#clear').addEventListener('click', clearFilters);
+// The empty state's button: clear, then put focus back at the top of the filters.
+$('#empty-clear').addEventListener('click', () => {
+  clearFilters();
+  view.form.elements.plate.focus();
 });
 
 // Event delegation: one listener for the four page buttons.

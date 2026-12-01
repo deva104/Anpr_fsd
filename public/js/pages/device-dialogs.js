@@ -4,7 +4,7 @@
 //                      create or rotate, the one time it exists outside the camera) and the
 //                      adapter's setup instructions, each with a Copy button.
 import { api } from '../api.js';
-import { confirmDialog, el } from '../ui.js';
+import { confirmDialog, el, showErrors } from '../ui.js';
 
 const CHECKS = {
   name: (value) => (value.trim() ? '' : 'Enter a name for the device.'),
@@ -18,32 +18,24 @@ const CHECKS = {
 export function createDeviceForm({ dialog, onSaved }) {
   const form = dialog.querySelector('form');
   const title = dialog.querySelector('h2');
-  const formError = dialog.querySelector('.form-error');
   const saveButton = form.querySelector('button[type="submit"]');
   const typeSelect = form.elements.adapter_type;
   const inputs = [...form.elements].filter((element) => element.name);
 
-  // Closure state: the input types offered, the device being edited, and its values when opened.
+  // Closure state: the input types offered, the device being edited, its values when
+  // opened, and the problems shown right now (field name -> message).
   let adapters = [];
   let editing = null;
   let initial = {};
+  let errors = {};
 
-  function showError(input, message) {
-    input.setCustomValidity(message);
-    if (message) input.setAttribute('aria-invalid', 'true');
-    else input.removeAttribute('aria-invalid');
-    document.getElementById(`${input.id}-error`).textContent = message;
-  }
+  const problemWith = (input) => CHECKS[input.name]?.(input.value) ?? '';
 
-  function checkField(input) {
-    const message = CHECKS[input.name]?.(input.value) ?? '';
-    showError(input, message);
-    return message === '';
-  }
-
-  function showFormError(message) {
-    formError.textContent = message;
-    formError.hidden = !message;
+  /** Re-check one field and update the summary and its message, without moving focus. */
+  function recheck(input) {
+    errors = { ...errors, [input.name]: problemWith(input) };
+    delete errors[''];
+    showErrors(form, errors, { focus: false });
   }
 
   // FormData leaves out disabled controls, so an edit never sends the (fixed) input type.
@@ -59,17 +51,16 @@ export function createDeviceForm({ dialog, onSaved }) {
   }
 
   form.addEventListener('input', (event) => {
-    if (event.target.getAttribute('aria-invalid') === 'true') checkField(event.target);
+    if (event.target.getAttribute('aria-invalid') === 'true') recheck(event.target);
   });
-  form.addEventListener('change', (event) => checkField(event.target));
+  form.addEventListener('change', (event) => {
+    if (event.target.name) recheck(event.target);
+  });
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    showFormError('');
-    if (inputs.map(checkField).includes(false)) {
-      form.querySelector('[aria-invalid="true"]').focus();
-      return;
-    }
+    errors = Object.fromEntries(inputs.map((input) => [input.name, problemWith(input)]));
+    if (!showErrors(form, errors)) return;
 
     let body = currentValues();
     if (editing) {
@@ -91,13 +82,9 @@ export function createDeviceForm({ dialog, onSaved }) {
       onSaved(reply, { isNew });
     } catch (err) {
       // The server names the field it refused (a name already in use gets 409).
-      const input = err.data?.field ? form.elements[err.data.field] : null;
-      if (input) {
-        showError(input, err.message);
-        input.focus();
-      } else {
-        showFormError(err.status === 403 ? 'Only an admin can change devices.' : err.message);
-      }
+      const field = err.data?.field && form.elements[err.data.field] ? err.data.field : '';
+      errors = { [field]: err.status === 403 ? 'Only an admin can change devices.' : err.message };
+      showErrors(form, errors);
     } finally {
       saveButton.disabled = false;
     }
@@ -116,8 +103,8 @@ export function createDeviceForm({ dialog, onSaved }) {
       editing = device;
       form.reset();
       fillTypes(device);
-      inputs.forEach((input) => showError(input, ''));
-      showFormError('');
+      errors = {};
+      showErrors(form, errors, { focus: false });
       title.textContent = device ? `Edit ${device.name}` : 'Add device';
       typeSelect.disabled = device !== null;
       if (device) {

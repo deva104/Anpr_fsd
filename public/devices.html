@@ -1,14 +1,15 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-IN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Devices - Gate Console</title>
+  <title>Devices · Gate Console</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/css/style.css">
   <script type="module" src="/js/pages/devices.js"></script>
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to main content</a>
   <header class="site-header">
     <a class="brand" href="/">Gate Console</a>
     <nav aria-label="Main">
@@ -26,7 +27,7 @@
     </div>
   </header>
 
-  <main>
+  <main id="main" tabindex="-1">
     <section class="panel" aria-labelledby="devices-title">
       <div class="panel-head">
         <h1 id="devices-title">Devices</h1>
@@ -39,7 +40,8 @@
       <p class="muted small" id="read-only" hidden>Read only. Ask an admin to add or change a device.</p>
 
       <div class="table-wrap">
-        <table class="devices-table">
+        <table class="devices-table" id="devices-table" aria-busy="true">
+          <caption class="visually-hidden">Devices: gate lanes and their inputs</caption>
           <thead>
             <tr>
               <th scope="col">Name</th>
@@ -54,9 +56,19 @@
           <tbody id="devices-body"></tbody>
         </table>
       </div>
-      <p class="empty" id="devices-empty" hidden>No devices yet.</p>
+      <p class="empty" id="devices-empty" hidden></p>
+      <p class="empty" id="devices-loading">Loading…</p>
     </section>
   </main>
+
+  <footer class="site-footer">
+    <p>Gate Console</p>
+    <ul aria-label="About">
+      <!-- Hidden until these pages exist (later phases). -->
+      <li hidden><a href="/privacy.html">Privacy notice</a></li>
+      <li hidden><a href="/#shortcuts">Keyboard shortcuts</a></li>
+    </ul>
+  </footer>
 
   <!-- Add or edit a device. -->
   <dialog id="device-dialog" class="device-dialog" aria-labelledby="device-dialog-title">
@@ -83,7 +95,6 @@
         </select>
         <span class="field-error" id="d-direction-error"></span>
       </div>
-      <p class="form-error" id="device-form-error" role="alert" hidden></p>
       <div class="actions">
         <button type="button" id="device-cancel">Cancel</button>
         <button type="submit" class="primary" id="device-save">Save</button>

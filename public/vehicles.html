@@ -1,14 +1,15 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-IN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Vehicles - Gate Console</title>
+  <title>Vehicles · Gate Console</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/css/style.css">
   <script type="module" src="/js/pages/vehicles.js"></script>
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to main content</a>
   <header class="site-header">
     <a class="brand" href="/">Gate Console</a>
     <nav aria-label="Main">
@@ -26,7 +27,7 @@
     </div>
   </header>
 
-  <main>
+  <main id="main" tabindex="-1">
     <section class="panel" aria-labelledby="vehicles-title">
       <div class="panel-head">
         <h1 id="vehicles-title">Vehicles</h1>
@@ -44,7 +45,8 @@
       <p class="muted small" id="read-only" hidden>Read only. Ask an admin to add, change or block a vehicle.</p>
 
       <div class="table-wrap">
-        <table class="vehicles-table">
+        <table class="vehicles-table" id="vehicles-table" aria-busy="true">
+          <caption class="visually-hidden">Registered vehicles, sorted by plate</caption>
           <thead>
             <tr>
               <th scope="col">Plate</th>
@@ -62,8 +64,18 @@
         </table>
       </div>
       <p class="empty" id="vehicles-empty" hidden></p>
+      <p class="empty" id="vehicles-loading">Loading…</p>
     </section>
   </main>
+
+  <footer class="site-footer">
+    <p>Gate Console</p>
+    <ul aria-label="About">
+      <!-- Hidden until these pages exist (later phases). -->
+      <li hidden><a href="/privacy.html">Privacy notice</a></li>
+      <li hidden><a href="/#shortcuts">Keyboard shortcuts</a></li>
+    </ul>
+  </footer>
 
   <dialog id="vehicle-dialog" class="vehicle-dialog" aria-labelledby="vehicle-dialog-title">
     <h2 id="vehicle-dialog-title">Add vehicle</h2>
@@ -87,7 +99,7 @@
       </div>
       <div class="field">
         <label for="v-phone">Phone <span class="muted">(optional)</span></label>
-        <input id="v-phone" name="phone" type="tel" maxlength="20" placeholder="98xxxxxxxx" aria-describedby="v-phone-error">
+        <input id="v-phone" name="phone" type="tel" inputmode="tel" maxlength="20" placeholder="98xxxxxxxx" aria-describedby="v-phone-error">
         <span class="field-error" id="v-phone-error"></span>
       </div>
       <div class="field">
@@ -127,7 +139,6 @@
         <textarea id="v-notes" name="notes" rows="2" maxlength="500" aria-describedby="v-notes-error"></textarea>
         <span class="field-error" id="v-notes-error"></span>
       </div>
-      <p class="form-error wide" id="vehicle-form-error" role="alert" hidden></p>
       <div class="actions wide">
         <button type="button" id="vehicle-cancel">Cancel</button>
         <button type="submit" class="primary" id="vehicle-save">Save</button>

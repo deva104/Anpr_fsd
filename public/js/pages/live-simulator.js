@@ -2,7 +2,7 @@
 // ingest pipeline as a real camera: the manual route as the logged-in user, or (with
 // "Send as camera") the generic-http camera route with a device token.
 import { api } from '../api.js';
-import { el } from '../ui.js';
+import { el, showErrors } from '../ui.js';
 import { SCENARIOS, randomVehicle } from '../scenarios.js';
 
 const TOKEN_KEY = 'gate.cameraToken';
@@ -56,9 +56,8 @@ export function initSimulator({ root, onResult }) {
       let reply;
       if (cameraMode.checked) {
         const token = tokenInput.value.trim();
-        if (!token) {
-          showResult('Paste the camera token first.', 'error');
-          tokenInput.focus();
+        if (!showErrors(form, token ? {} : { cameraToken: 'Paste the camera token, or untick "Send as camera".' })) {
+          showResult('Not sent: see the problem above the form.', 'error');
           return;
         }
         // A wrong token is a 401 here, which must not log the guard out.
@@ -99,24 +98,29 @@ export function initSimulator({ root, onResult }) {
 
   // Custom entry.
   confidence.addEventListener('input', () => { confidenceOut.value = confidence.value; });
-  plateInput.addEventListener('input', () => plateInput.setCustomValidity(''));
 
-  function plateIsUsable() {
+  /** The same length rule the server applies to every read (4 to 12 letters or digits). */
+  function plateProblem() {
     const letters = plateInput.value.replace(/[^A-Za-z0-9]/g, '');
-    plateInput.setCustomValidity(letters.length >= 4 && letters.length <= 12 ? '' : 'Enter 4 to 12 letters or digits, for example KA05MG1909.');
-    return plateInput.reportValidity();
+    if (!letters) return 'Enter the number plate, for example KA05MG1909.';
+    return letters.length >= 4 && letters.length <= 12 ? '' : 'A plate has 4 to 12 letters or digits, for example KA05MG1909.';
   }
+
+  // Once a problem is shown, it updates as the person types, without moving focus.
+  plateInput.addEventListener('input', () => {
+    if (plateInput.getAttribute('aria-invalid') === 'true') showErrors(form, { plate: plateProblem() }, { focus: false });
+  });
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    if (!plateIsUsable()) return;
+    if (!showErrors(form, { plate: plateProblem() })) return;
     send({ plate: plateInput.value, confidence: Number(confidence.value) });
   });
 
   root.querySelector('#sim-random').addEventListener('click', () => {
     const vehicle = randomVehicle();
     plateInput.value = vehicle.plate;
-    plateInput.setCustomValidity('');
+    showErrors(form, {}, { focus: false });
     confidence.value = String(vehicle.confidence);
     confidenceOut.value = confidence.value;
     send(vehicle);

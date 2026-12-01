@@ -3,7 +3,7 @@
 // turned into a readable sentence here; all of it is inserted as text, never as HTML.
 import { api } from '../api.js';
 import { initNav } from '../nav.js';
-import { el, formatDate, formatTime, toast } from '../ui.js';
+import { el, formatDate, setBusy, timeEl, toast } from '../ui.js';
 
 const PAGE_SIZE = 50;
 
@@ -12,6 +12,7 @@ const view = {
   body: $('#audit-body'),
   empty: $('#audit-empty'),
   summary: $('#summary'),
+  table: $('#audit-table'),
   pager: $('#pager'),
   pageInfo: $('#page-info'),
 };
@@ -76,7 +77,7 @@ function describe(entry) {
 
 function entryRow(entry) {
   return el('tr', {},
-    el('td', { className: 'col-time' }, formatTime(entry.created_at)),
+    el('td', { className: 'col-time' }, timeEl(entry.created_at)),
     el('td', {}, entry.username ?? (entry.user_id === null ? 'system' : `user #${entry.user_id}`)),
     el('td', {}, ACTION_LABEL[entry.action] ?? entry.action),
     el('td', { className: 'col-details' }, describe(entry)));
@@ -97,8 +98,11 @@ function setPage(next, { replace = false } = {}) {
 }
 
 async function load() {
+  setBusy(view.table, true);
+  view.summary.textContent = 'Loading…';
   try {
     const reply = await api(`/api/audit?page=${page}&size=${PAGE_SIZE}`);
+    setBusy(view.table, false);
     lastPage = Math.max(1, Math.ceil(reply.total / reply.size));
     if (page > lastPage) {
       setPage(lastPage, { replace: true });
@@ -115,6 +119,7 @@ async function load() {
       button.disabled = back ? page <= 1 : page >= lastPage;
     }
   } catch (err) {
+    setBusy(view.table, false);
     if (err.status === 401) return;
     view.summary.textContent = err.status === 403 ? 'Only an admin can see the audit log.' : `Could not load the audit log: ${err.message}`;
   }

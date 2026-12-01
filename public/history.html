@@ -1,14 +1,15 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-IN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>History - Gate Console</title>
+  <title>History · Gate Console</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/css/style.css">
   <script type="module" src="/js/pages/history.js"></script>
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to main content</a>
   <header class="site-header">
     <a class="brand" href="/">Gate Console</a>
     <nav aria-label="Main">
@@ -26,7 +27,7 @@
     </div>
   </header>
 
-  <main>
+  <main id="main" tabindex="-1">
     <section class="panel" aria-labelledby="history-title">
       <div class="panel-head">
         <h1 id="history-title">History</h1>
@@ -38,7 +39,7 @@
       <form id="filters" class="filters" role="search" aria-label="Filter events" novalidate autocomplete="off">
         <div class="field">
           <label for="f-plate">Plate</label>
-          <input id="f-plate" name="plate" maxlength="20" spellcheck="false" placeholder="KA05 or part of a plate">
+          <input id="f-plate" name="plate" maxlength="20" spellcheck="false" autocapitalize="characters" placeholder="KA05 or part of a plate">
         </div>
         <div class="field">
           <label for="f-decision">Decision</label>
@@ -66,7 +67,7 @@
           <input id="f-to" name="to" type="date" aria-describedby="f-to-error">
           <span class="field-error" id="f-to-error"></span>
         </div>
-        <label class="check"><input type="checkbox" name="pending" value="1"> Only awaiting review</label>
+        <label class="check" for="f-pending"><input type="checkbox" id="f-pending" name="pending" value="1"> Only awaiting review</label>
         <div class="filter-buttons">
           <button type="submit" class="primary">Apply</button>
           <button type="button" id="clear">Clear</button>
@@ -76,7 +77,8 @@
       <p class="small" id="summary" role="status"></p>
 
       <div class="table-wrap">
-        <table class="history-table">
+        <table class="history-table" id="history-table" aria-busy="true">
+          <caption class="visually-hidden">Gate events matching the filters, newest first</caption>
           <thead>
             <tr>
               <th scope="col" class="col-time">Time</th>
@@ -93,7 +95,8 @@
           <tbody id="history-body"></tbody>
         </table>
       </div>
-      <p class="empty" id="history-empty" hidden>No events match these filters.</p>
+      <p class="empty" id="history-empty" hidden>No events match these filters. Widen the dates or
+        <button type="button" id="empty-clear">clear the filters</button></p>
 
       <nav class="pager" id="pager" aria-label="Pages">
         <button type="button" data-page="first">First</button>
@@ -112,5 +115,14 @@
       </nav>
     </section>
   </main>
+
+  <footer class="site-footer">
+    <p>Gate Console</p>
+    <ul aria-label="About">
+      <!-- Hidden until these pages exist (later phases). -->
+      <li hidden><a href="/privacy.html">Privacy notice</a></li>
+      <li hidden><a href="/#shortcuts">Keyboard shortcuts</a></li>
+    </ul>
+  </footer>
 </body>
 </html>

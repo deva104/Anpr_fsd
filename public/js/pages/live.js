@@ -5,7 +5,10 @@ import { api } from '../api.js';
 import { connectLive } from '../ws.js';
 import { initNav } from '../nav.js';
 import { createAlarm } from '../alarm.js';
-import { DECISION_LABEL, badge, confirmDialog, debounce, deviceStatus, el, formatTime, plateBox, toast } from '../ui.js';
+import {
+  DECISION_LABEL, announce, badge, confirmDialog, debounce, deviceStatus, el, formatPlate, plateBox,
+  replaceKeepingFocus, setBusy, setClockOffset, timeEl, toast,
+} from '../ui.js';
 import { initSimulator } from './live-simulator.js';
 import { initTodayStats } from './live-stats.js';
 
@@ -34,6 +37,8 @@ const view = {
   queueEmpty: $('#queue-empty'),
   queueCount: $('#review-count'),
   mute: $('#mute'),
+  announce: $('#announce'),
+  feedTable: $('#feed-table'),
 };
 
 const alarm = createAlarm();
@@ -106,6 +111,7 @@ function markDeviceSeen(deviceId, at) {
 }
 
 async function loadAll() {
+  for (const node of [view.lanes, view.feedTable, view.queue, view.latest]) setBusy(node, true);
   const [{ devices }, gate, feed, queue] = await Promise.all([
     api('/api/devices'),
     api('/api/gate/state'),
@@ -113,6 +119,7 @@ async function loadAll() {
     api(`/api/events?pending=1&size=${QUEUE_SIZE}`),
   ]);
   state.clockOffset = gate.now - Date.now() / 1000;
+  setClockOffset(state.clockOffset); // "2 min ago" by the server's clock
   state.devices = new Map(devices.map((device) => [device.id, device]));
   state.barriers = new Map(gate.barriers.map((barrier) => [barrier.deviceId, barrier]));
 
@@ -129,6 +136,7 @@ async function loadAll() {
   simulator.setDevices(devices);
   forgetUnused();
   renderAll();
+  for (const node of [view.lanes, view.feedTable, view.queue, view.latest]) setBusy(node, false);
 }
 
 /* ---------- Rendering ---------- */
@@ -139,11 +147,13 @@ function renderLanes() {
     const barrier = state.barriers.get(device.id);
     const open = barrier?.state === 'open';
     const { status, text: statusText } = deviceStatus(device, now);
+    // The dot is a quick visual cue only; the status is also written out (colour is never
+    // the only signal).
     return el('li', { className: 'lane', dataset: { gate: open ? 'open' : 'closed' } },
-      el('span', { className: 'dot', dataset: { status }, title: statusText }),
-      el('span', { className: 'visually-hidden' }, `${statusText}:`),
+      el('span', { className: 'dot', dataset: { status }, 'aria-hidden': 'true' }),
       el('strong', {}, device.name),
       el('span', { className: 'muted' }, device.direction),
+      el('span', { className: 'status-text' }, statusText),
       el('span', { className: 'gate-text' }, open ? `Gate open · ${Math.max(0, Math.floor(now - barrier.since))} s` : 'Gate closed'));
   }));
 }
@@ -152,10 +162,22 @@ function ownerText(event) {
   return event.flat ? `${event.owner_name}, flat ${event.flat}` : event.owner_name;
 }
 
+/** "No reads yet" with a button that takes keyboard focus straight to the simulator. */
+function goToSimulatorButton() {
+  return el('button', {
+    type: 'button',
+    onclick: () => {
+      const first = document.querySelector('#presets button') ?? document.querySelector('#sim-plate');
+      first?.scrollIntoView({ block: 'center' });
+      first?.focus({ preventScroll: true });
+    },
+  }, 'Go to the simulator');
+}
+
 function renderLatest() {
   const event = state.events.get(state.shownId);
   if (!event) {
-    view.latest.replaceChildren(el('p', { className: 'empty' }, 'No vehicles yet. Send one from the Gate simulator.'));
+    view.latest.replaceChildren(el('p', { className: 'empty' }, 'No reads yet. Use the simulator to send one.', goToSimulatorButton()));
     return;
   }
 
@@ -170,13 +192,13 @@ function renderLatest() {
   rows.push(
     ['Confidence', `${event.confidence}%`],
     ['Device', `${event.device_name} (${event.direction})`],
-    ['Time', formatTime(event.received_at)],
+    ['Time', timeEl(event.received_at)],
     ['Source', event.source_user_id !== null ? 'Manual entry' : 'Camera'],
     ['Event', `#${event.id}`],
   );
   if (event.resolved_action) {
     const by = event.resolved_by_name ? ` by ${event.resolved_by_name}` : '';
-    rows.push(['Resolved', `${event.resolved_action === 'approve' ? 'Approved' : 'Denied'}${by} at ${formatTime(event.resolved_at)}`]);
+    rows.push(['Resolved', [`${event.resolved_action === 'approve' ? 'Approved' : 'Denied'}${by}, `, timeEl(event.resolved_at)]]);
   }
   const details = el('dl', { className: 'details' }, rows.flatMap(([term, value]) => [el('dt', {}, term), el('dd', {}, value)]));
 
@@ -196,13 +218,14 @@ function renderLatest() {
 
 function renderFeed() {
   if (state.feed.length === 0) {
-    view.feed.replaceChildren(el('tr', {}, el('td', { colspan: 6, className: 'empty' }, 'No events yet.')));
+    view.feed.replaceChildren(el('tr', {}, el('td', { colspan: 6, className: 'empty' },
+      'No reads yet. Use the simulator to send one.', goToSimulatorButton())));
     return;
   }
-  view.feed.replaceChildren(...state.feed.map((id) => {
+  replaceKeepingFocus(view.feed, state.feed.map((id) => {
     const event = state.events.get(id);
     return el('tr', { dataset: { id }, tabindex: 0, 'aria-current': id === state.shownId ? 'true' : null },
-      el('td', {}, formatTime(event.received_at)),
+      el('td', {}, timeEl(event.received_at)),
       el('td', {}, plateBox(event.plate)),
       el('td', {}, badge(event.decision)),
       el('td', { className: 'col-reason' }, event.reason ?? ''),
@@ -214,15 +237,16 @@ function renderFeed() {
 function renderQueue() {
   view.queueCount.textContent = `(${state.queueTotal})`;
   view.queueEmpty.hidden = state.queue.length > 0;
-  view.queue.replaceChildren(...state.queue.map((id) => {
+  replaceKeepingFocus(view.queue, state.queue.map((id) => {
     const event = state.events.get(id);
     return el('li', { dataset: { id }, tabindex: 0, 'aria-current': id === state.shownId ? 'true' : null },
       plateBox(event.plate),
       el('span', { className: 'reason' }, badge(event.decision), ' ', event.reason ?? '', el('br'),
-        el('span', { className: 'muted small' }, `${formatTime(event.received_at)} · ${event.device_name}`)),
+        el('span', { className: 'muted small' }, timeEl(event.received_at), ` · ${event.device_name}`)),
+      // The plate in each name tells a screen-reader user which car the button is for.
       el('span', { className: 'actions' },
-        el('button', { type: 'button', className: 'approve', dataset: { action: 'approve' } }, 'Approve'),
-        el('button', { type: 'button', className: 'danger', dataset: { action: 'deny' } }, 'Deny')));
+        el('button', { type: 'button', className: 'approve guard-action', dataset: { action: 'approve' }, 'aria-label': `Approve ${event.plate}` }, 'Approve'),
+        el('button', { type: 'button', className: 'danger guard-action', dataset: { action: 'deny' }, 'aria-label': `Deny ${event.plate}` }, 'Deny')));
   }));
 }
 
@@ -244,6 +268,76 @@ function renderAll() {
 function renderMute() {
   view.mute.setAttribute('aria-pressed', String(alarm.isMuted()));
 }
+
+/* ---------- Screen-reader announcements ---------- */
+
+// Only reads a guard must act on are announced, at most one every 2 s; a burst becomes the
+// newest read plus "N more need attention". The toggle is saved for this browser.
+const ANNOUNCE_KEY = 'gate.announce';
+const ANNOUNCE_GAP_MS = 2000;
+const ANNOUNCED = new Set(['blocked', 'review', 'unknown']);
+const announcer = { lastAt: 0, pending: null, skipped: 0, timer: null };
+
+function announcementsOn() {
+  try {
+    return localStorage.getItem(ANNOUNCE_KEY) !== '0';
+  } catch {
+    return true; // storage blocked: keep the default
+  }
+}
+
+function renderAnnounce() {
+  view.announce.setAttribute('aria-pressed', String(announcementsOn()));
+}
+
+/** "KA05MG1909" -> "KA 05 MG 1909"; a misread such as KA05MG19G9 -> "KA 05 MG 19G9". */
+function spokenPlate(plate) {
+  const formatted = formatPlate(plate);
+  if (formatted !== plate) return formatted;
+  const parts = /^([A-Z]{2})(\d{1,2})([A-Z]{1,3})(.+)$/.exec(plate);
+  return parts ? parts.slice(1).join(' ') : plate;
+}
+
+function announcementFor(event) {
+  // Plates inside the reason ("Possible misread of KA05MG1909") are spaced out too.
+  const reason = (event.reason ?? '').replace(/\b(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{6,12}\b/g, spokenPlate);
+  const lowerReason = reason.charAt(0).toLowerCase() + reason.slice(1);
+  const plate = spokenPlate(event.plate);
+  if (event.decision === 'blocked') return `Blocked vehicle: ${plate}${event.owner_name ? `, ${event.owner_name}` : ''}`;
+  if (event.decision === 'review') return `Review needed: ${plate}, ${lowerReason}`;
+  return `Unknown vehicle: ${plate}, ${lowerReason || 'not registered'}`;
+}
+
+function flushAnnouncement() {
+  announcer.timer = null;
+  if (!announcer.pending) return;
+  const { skipped } = announcer;
+  const more = skipped ? ` ${skipped} more ${skipped === 1 ? 'needs' : 'need'} attention.` : '';
+  announce(`${announcer.pending}.${more}`);
+  announcer.lastAt = Date.now();
+  announcer.pending = null;
+  announcer.skipped = 0;
+}
+
+function announceRead(event) {
+  if (!ANNOUNCED.has(event.decision) || !announcementsOn()) return;
+  if (announcer.pending) announcer.skipped += 1;
+  announcer.pending = announcementFor(event);
+  const wait = announcer.lastAt + ANNOUNCE_GAP_MS - Date.now();
+  if (wait <= 0) flushAnnouncement();
+  else announcer.timer ??= setTimeout(flushAnnouncement, wait);
+}
+
+view.announce.addEventListener('click', () => {
+  const on = !announcementsOn();
+  try {
+    localStorage.setItem(ANNOUNCE_KEY, on ? '1' : '0');
+  } catch {
+    // Not saved: it still applies until the page is reloaded.
+  }
+  renderAnnounce();
+  toast(on ? 'Screen-reader announcements on.' : 'Screen-reader announcements off.');
+});
 
 /* ---------- Actions ---------- */
 
@@ -370,13 +464,15 @@ function listen(live) {
     markDeviceSeen(event.device_id, event.received_at);
     renderAll();
     if (event.decision === 'blocked') soundAlarm(event);
+    announceRead(event);
   });
 
   live.on('event:updated', (event) => {
-    const wasBlocked = state.events.get(event.id)?.decision === 'blocked';
+    const before = state.events.get(event.id)?.decision;
     applyEvent(event);
     renderAll();
-    if (event.decision === 'blocked' && !wasBlocked) soundAlarm(event);
+    if (event.decision === 'blocked' && before !== 'blocked') soundAlarm(event);
+    if (event.decision !== before) announceRead(event);
   });
 
   live.on('event:resolved', onResolved);
@@ -405,8 +501,9 @@ let todayStats = null;
 async function start() {
   await initNav();
   simulator = initSimulator({ root: $('#simulator'), onResult: onSimulatorResult });
-  todayStats = initTodayStats({ cards: $('#stats'), canvas: $('#hourly-chart'), summary: $('#chart-summary') });
+  todayStats = initTodayStats({ cards: $('#stats'), canvas: $('#hourly-chart'), summary: $('#chart-summary'), table: $('#hourly-table') });
   renderMute();
+  renderAnnounce();
   renderAll();
   loadAll().catch((err) => toast(`Could not load the gate data: ${err.message}`, { kind: 'error' }));
   todayStats.refresh();

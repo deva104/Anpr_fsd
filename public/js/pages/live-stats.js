@@ -4,7 +4,7 @@
 // midnight. Each card links to the History page with the filter that gives the same number.
 import { api } from '../api.js';
 import { drawBarChart } from '../chart.js';
-import { debounce, el, toast } from '../ui.js';
+import { debounce, el, setBusy, toast } from '../ui.js';
 
 const REFRESH_DELAY_MS = 400;   // a burst of reads causes one refetch, not one per read
 const TICK_MS = 60_000;         // move the "now" mark to the next hour, notice midnight
@@ -35,10 +35,11 @@ const CARDS = [
 const hourRange = (hour) => `${HOUR_LABELS[hour]}:00-${HOUR_LABELS[(hour + 1) % 24]}:00`;
 
 /**
- * @param {{ cards: HTMLElement, canvas: HTMLCanvasElement, summary: HTMLElement }} view
+ * @param {{ cards: HTMLElement, canvas: HTMLCanvasElement, summary: HTMLElement, table: HTMLTableElement }} view
+ *        table: the "Show as table" alternative to the chart, with the same 24 numbers
  * @returns {{ refresh: () => Promise<void>, refreshSoon: () => void }}  neither throws; errors become a toast
  */
-export function initTodayStats({ cards, canvas, summary }) {
+export function initTodayStats({ cards, canvas, summary, table }) {
   // Closure state: the latest reply and the server-minus-browser clock difference.
   let stats = null;
   let clockOffset = 0;
@@ -50,6 +51,7 @@ export function initTodayStats({ cards, canvas, summary }) {
   }
 
   function renderCards() {
+    setBusy(cards, false);
     cards.replaceChildren(...CARDS.map((card) => el('li', {},
       el('a', { className: 'stat', href: card.href(stats), dataset: card.tone ? { tone: card.tone } : {} },
         el('span', { className: 'stat-value' }, String(card.value(stats))),
@@ -62,14 +64,24 @@ export function initTodayStats({ cards, canvas, summary }) {
     const { hourly } = stats;
     drawBarChart(canvas, { values: hourly, labels: HOUR_LABELS, highlight: currentHour() });
 
-    // The same facts as text: shown under the chart and read out by screen readers.
+    // The main finding, as text: under the chart, and as the chart's accessible name.
     const total = hourly.reduce((sum, n) => sum + n, 0);
     const busiest = hourly.indexOf(Math.max(...hourly));
-    summary.textContent = total === 0
-      ? 'No vehicles yet today.'
-      : `${total} today. Busiest hour ${hourRange(busiest)} with ${hourly[busiest]}.`;
-    const busyHours = hourly.flatMap((n, hour) => (n > 0 ? [`${HOUR_LABELS[hour]}:00, ${n}`] : []));
-    canvas.setAttribute('aria-label', `Vehicles per hour today, India time. ${summary.textContent} ${busyHours.join('; ')}`.trim());
+    const finding = total === 0
+      ? 'No vehicles yet today'
+      : `Busiest hour ${hourRange(busiest)}, ${hourly[busiest]} ${hourly[busiest] === 1 ? 'entry' : 'entries'}`;
+    summary.textContent = total === 0 ? `${finding}.` : `${total} today. ${finding}.`;
+    canvas.setAttribute('aria-label', `Vehicles per hour today: ${finding}. The table below the chart has every hour.`);
+    renderTable();
+  }
+
+  /** The chart's numbers as a table, inside "Show as table". */
+  function renderTable() {
+    const now = currentHour();
+    table.tBodies[0].replaceChildren(...stats.hourly.map((n, hour) => el('tr', {},
+      el('th', { scope: 'row' }, hourRange(hour), hour === now ? ' (now)' : ''),
+      el('td', { className: 'num' }, String(n)))));
+    setBusy(table, false);
   }
 
   async function refresh() {
