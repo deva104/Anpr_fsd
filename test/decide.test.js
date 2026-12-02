@@ -35,7 +35,7 @@ test('levenshtein counts single-character edits', () => {
 });
 
 test('rule 1: exact match on a blocked vehicle is blocked', () => {
-  assert.deepEqual(decide(read('MH12AB1234'), REGISTRY, OPTIONS), { decision: 'blocked', reason: 'Blocked vehicle', vehicleId: 2 });
+  assert.deepEqual(decide(read('MH12AB1234'), REGISTRY, OPTIONS), { decision: 'blocked', reason: 'Blocked vehicle', vehicleId: 2, passId: null });
 });
 
 test('rule 1 wins over low confidence and over an expired pass', () => {
@@ -45,11 +45,11 @@ test('rule 1 wins over low confidence and over an expired pass', () => {
 });
 
 test('rule 2: a pass that has ended is expired', () => {
-  assert.deepEqual(decide(read('MH14XY7777'), REGISTRY, OPTIONS), { decision: 'expired', reason: 'Pass expired', vehicleId: 3 });
+  assert.deepEqual(decide(read('MH14XY7777'), REGISTRY, OPTIONS), { decision: 'expired', reason: 'Pass expired', vehicleId: 3, passId: null });
 });
 
 test('rule 2: a pass that has not started yet is also expired', () => {
-  assert.deepEqual(decide(read('MH01DE3344'), REGISTRY, OPTIONS), { decision: 'expired', reason: 'Pass not yet valid', vehicleId: 5 });
+  assert.deepEqual(decide(read('MH01DE3344'), REGISTRY, OPTIONS), { decision: 'expired', reason: 'Pass not yet valid', vehicleId: 5, passId: null });
 });
 
 test('rule 2: a pass is valid up to and including its last second', () => {
@@ -62,12 +62,12 @@ test('rule 2 wins over low confidence', () => {
 });
 
 test('rule 3: exact match below the confidence threshold goes to review', () => {
-  assert.deepEqual(decide(read('KA05MG1909', 60), REGISTRY, OPTIONS), { decision: 'review', reason: 'Low confidence (60)', vehicleId: 1 });
+  assert.deepEqual(decide(read('KA05MG1909', 60), REGISTRY, OPTIONS), { decision: 'review', reason: 'Low confidence (60)', vehicleId: 1, passId: null });
   assert.equal(decide(read('KA05MG1909', 84), REGISTRY, OPTIONS).decision, 'review');
 });
 
 test('rule 4: exact match at or above the threshold is allowed, reason by category', () => {
-  assert.deepEqual(decide(read('KA05MG1909'), REGISTRY, OPTIONS), { decision: 'allowed', reason: 'Registered resident', vehicleId: 1 });
+  assert.deepEqual(decide(read('KA05MG1909'), REGISTRY, OPTIONS), { decision: 'allowed', reason: 'Registered resident', vehicleId: 1, passId: null });
   assert.equal(decide(read('KA05MG1909', 85), REGISTRY, OPTIONS).decision, 'allowed');
   assert.equal(decide(read('MH12CD5678'), REGISTRY, OPTIONS).reason, 'Registered staff');
   assert.equal(decide(read('GJ01AA0001'), [vehicle(9, 'GJ01AA0001', { category: 'visitor' })], OPTIONS).reason, 'Visitor pass');
@@ -80,7 +80,7 @@ test('rule 4 respects a custom threshold', () => {
 
 test('rule 5: exactly one plate one edit away is a possible misread', () => {
   assert.deepEqual(decide(read('KA05MG19G9', 70), REGISTRY, OPTIONS), {
-    decision: 'review', reason: 'Possible misread of KA05MG1909', vehicleId: 1,
+    decision: 'review', reason: 'Possible misread of KA05MG1909', vehicleId: 1, passId: null,
   });
   // Missing and extra characters count as one edit too.
   assert.equal(decide(read('KA05MG909'), REGISTRY, OPTIONS).reason, 'Possible misread of KA05MG1909');
@@ -93,7 +93,7 @@ test('rule 5 applies even at high confidence', () => {
 
 test('rule 5 flags when the suggested vehicle is blocked', () => {
   assert.deepEqual(decide(read('MH12AB1284'), REGISTRY, OPTIONS), {
-    decision: 'review', reason: 'Possible misread of MH12AB1234 (blocked vehicle)', vehicleId: 2,
+    decision: 'review', reason: 'Possible misread of MH12AB1234 (blocked vehicle)', vehicleId: 2, passId: null,
   });
 });
 
@@ -106,7 +106,7 @@ test('rule 5 is skipped for plates shorter than 6 characters', () => {
 
 test('rule 6: more than one plate one edit away is ambiguous', () => {
   assert.deepEqual(decide(read('KA03NB2467'), REGISTRY, OPTIONS), {
-    decision: 'review', reason: 'Ambiguous: matches 2 vehicles', vehicleId: null,
+    decision: 'review', reason: 'Ambiguous: matches 2 vehicles', vehicleId: null, passId: null,
   });
 });
 
@@ -115,7 +115,7 @@ test('rule 6 does not apply to an exact match that has a neighbour', () => {
 });
 
 test('rule 7: anything else is unknown', () => {
-  assert.deepEqual(decide(read('GJ01ZZ0001'), REGISTRY, OPTIONS), { decision: 'unknown', reason: 'Not registered', vehicleId: null });
+  assert.deepEqual(decide(read('GJ01ZZ0001'), REGISTRY, OPTIONS), { decision: 'unknown', reason: 'Not registered', vehicleId: null, passId: null });
   assert.equal(decide(read('KA05MG1909'), [], OPTIONS).decision, 'unknown');
   // Two edits away is not a misread.
   assert.equal(decide(read('KA05MG19GG'), REGISTRY, OPTIONS).decision, 'unknown');

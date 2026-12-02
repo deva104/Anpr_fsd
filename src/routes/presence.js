@@ -5,7 +5,7 @@ import express from 'express';
 import { requireLogin } from '../auth.js';
 import { AUDIT } from '../audit.js';
 import { nowSeconds } from '../db.js';
-import { limitsFrom, overstayLimit, stayCategory } from '../pipeline/overstay.js';
+import { limitsFrom, overstayLimit, STAY_CATEGORY, STAY_UNTIL, stayCategory } from '../pipeline/overstay.js';
 import { staticSettings } from '../settings.js';
 import { queryInt } from './query.js';
 
@@ -23,10 +23,12 @@ export function createPresenceRouter({ db, alerts, audit, now = nowSeconds, sett
   const router = express.Router();
   const inside = db.prepare(`
     SELECT p.plate, p.vehicle_id, p.entered_event_id, p.entered_at, d.name AS device_name,
-           v.owner_name, v.flat, v.category, v.valid_until
+           v.owner_name, v.flat, ${STAY_CATEGORY} AS category, ${STAY_UNTIL} AS valid_until,
+           p.pass_id, ps.visitor_name AS pass_visitor, ps.host_flat AS pass_flat, ps.type AS pass_type
     FROM presence p
     JOIN devices d ON d.id = p.device_id
     LEFT JOIN vehicles v ON v.id = p.vehicle_id
+    LEFT JOIN passes ps ON ps.id = p.pass_id
     ORDER BY p.entered_at, p.plate`);
 
   router.get('/presence', requireLogin, (req, res) => {

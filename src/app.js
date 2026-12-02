@@ -18,6 +18,8 @@ import { createAlerts } from './alerts.js';
 import { createPresence } from './pipeline/presence.js';
 import { createStatsRouter } from './routes/stats.js';
 import { createSettingsRouter } from './routes/settings.js';
+import { createPassesRouter } from './routes/passes.js';
+import { createPasses } from './passes.js';
 import { createUsersRouter } from './routes/users.js';
 import { createVehiclesRouter } from './routes/vehicles.js';
 import { createSettings } from './settings.js';
@@ -39,6 +41,7 @@ import { createSettings } from './settings.js';
  * @param {object} [deps.presence]                        from createPresence(); shared with ingest
  * @param {object} [deps.alerts]                          from createAlerts(); shared with ingest
  * @param {object} [deps.settings]                        from createSettings(); shared with ingest, gate, overstay
+ * @param {object} [deps.passes]                          from createPasses(); shared with ingest
  * @param {(changes: object[]) => void} [deps.onSettingsSaved]  run after an admin saves settings
  */
 export function createApp({
@@ -57,6 +60,7 @@ export function createApp({
   presence = createPresence({ db }),
   alerts = createAlerts({ db, broadcast, now }),
   settings = createSettings({ db }),
+  passes = createPasses({ db, broadcast, now }),
   onSettingsSaved,
 }) {
   const app = express();
@@ -86,7 +90,8 @@ export function createApp({
   app.use('/api/users', createUsersRouter({ db, audit, hub, now }));
   app.use('/api/settings', createSettingsRouter({ settings, audit, broadcast, onSaved: onSettingsSaved }));
   app.use('/api/audit', createAuditRouter({ audit }));
-  app.use('/api/events', createEventsRouter({ db, audit, gate, broadcast, now, exportMaxRows, presence }));
+  app.use('/api/events', createEventsRouter({ db, audit, gate, broadcast, now, exportMaxRows, presence, passes }));
+  app.use('/api/passes', createPassesRouter({ passes, audit }));
   app.use('/api/stats', createStatsRouter({ db, now, settings }));
   app.use('/api/lookup', createLookupRouter({ db, now }));
   app.use('/api', createPresenceRouter({ db, alerts, audit, now, settings }));

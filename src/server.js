@@ -9,6 +9,7 @@ import { createOverstayWatch } from './pipeline/overstay.js';
 import { createPresence } from './pipeline/presence.js';
 import { createAlerts } from './alerts.js';
 import { createSettings } from './settings.js';
+import { createPasses } from './passes.js';
 import { createTokenBucket } from './ratelimit.js';
 import { createHub } from './ws.js';
 
@@ -23,7 +24,8 @@ const hub = createHub({ db });
 const gate = createGate({ db, broadcast: hub.broadcast, openMs: () => settings.get('gateOpenSeconds') * 1000 });
 const presence = createPresence({ db });
 const alerts = createAlerts({ db, broadcast: hub.broadcast });
-const ingest = createIngest({ db, gate, broadcast: hub.broadcast, presence, alerts, settings });
+const passes = createPasses({ db, broadcast: hub.broadcast });
+const ingest = createIngest({ db, gate, broadcast: hub.broadcast, presence, alerts, settings, passes });
 // Every 60 s: who has been inside too long (visitor and delivery limits, ended passes).
 const overstay = createOverstayWatch({ db, alerts, settings });
 overstay.start();
@@ -33,7 +35,7 @@ const ingestLimiter = createTokenBucket({
 });
 
 const app = createApp({
-  db, ingest, gate, ingestLimiter, broadcast: hub.broadcast, hub, presence, alerts, settings,
+  db, ingest, gate, ingestLimiter, broadcast: hub.broadcast, hub, presence, alerts, settings, passes,
   // New limits apply now, not at the next minute's check.
   onSettingsSaved: () => overstay.check(),
 });

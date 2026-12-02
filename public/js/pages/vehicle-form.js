@@ -5,22 +5,16 @@
 // (showErrors in ui.js). If the server still refuses (a plate someone else registered a
 // moment ago gets 409), its message goes under the field it names.
 import { api } from '../api.js';
-import { isRegistryPlate, normalizePlate } from '../plates.js';
 import { el, formatPlate, showErrors, toDateInput } from '../ui.js';
-
-const PHONE = /^\+?\d{7,15}$/;
+import { phoneProblem, plateProblem } from '../vehicle-rules.js';
 
 // One check per field that needs more than "fits in maxlength". Each returns '' when the
 // value is fine, otherwise the message to show. `form` gives access to the other fields.
 const CHECKS = {
-  plate(value) {
-    const plate = normalizePlate(value);
-    if (!plate) return 'Enter the number plate.';
-    if (!isRegistryPlate(plate)) return `"${plate}" is not an Indian plate. Use the form KA05MG1909 or 22BH6543C.`;
-    return '';
-  },
+  // The same checks as the CSV import preview (vehicle-rules.js).
+  plate: plateProblem,
   owner_name: (value) => (value.trim() ? '' : "Enter the owner's name."),
-  phone: (value) => (!value.trim() || PHONE.test(value.replace(/[\s()-]/g, '')) ? '' : 'Use 7 to 15 digits, optionally starting with +.'),
+  phone: phoneProblem,
   category: (value) => (value ? '' : 'Choose a category.'),
   valid_until: (value, form) => {
     const from = form.elements.valid_from.value;

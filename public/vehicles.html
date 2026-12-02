@@ -16,6 +16,7 @@
       <ul>
         <li><a href="/">Live Gate</a></li>
         <li><a href="/vehicles.html">Vehicles</a></li>
+        <li><a href="/passes.html">Passes</a></li>
         <li><a href="/devices.html">Devices</a></li>
         <li><a href="/history.html">History</a></li>
         <li><a href="/users.html" data-admin-only>Users</a></li>
@@ -41,7 +42,10 @@
     <section class="panel" aria-labelledby="vehicles-title">
       <div class="panel-head">
         <h1 id="vehicles-title">Vehicles</h1>
-        <button type="button" class="primary" id="add-vehicle" hidden>Add vehicle</button>
+        <div class="head-actions">
+          <button type="button" id="import-vehicles" hidden>Import CSV</button>
+          <button type="button" class="primary" id="add-vehicle" hidden>Add vehicle</button>
+        </div>
       </div>
 
       <div class="toolbar">
@@ -88,5 +92,48 @@
   </footer>
 
   <!-- The add / edit dialog is built by js/pages/vehicle-form.js (shared with Live Gate). -->
+
+  <!-- Bulk import (admins): choose or drop a CSV file, check every row, add the good ones. -->
+  <dialog id="import-dialog" class="import-dialog" aria-labelledby="import-title">
+    <h2 id="import-title">Import vehicles from a CSV file</h2>
+    <p class="small">
+      One vehicle per row, under a header row. Needed: <code>plate</code>, <code>owner_name</code>,
+      <code>category</code> (resident, staff, visitor or delivery). Optional: <code>flat</code>,
+      <code>phone</code>, <code>status</code> (allowed or blocked), <code>valid_from</code> and
+      <code>valid_until</code> (like 2026-12-31), <code>notes</code>. At most 2000 rows.
+    </p>
+    <p class="small"><a href="/templates/vehicles.csv" download="vehicles-template.csv">Download template</a> (a CSV with the columns and two example rows; it opens in Excel)</p>
+    <div class="field import-pick">
+      <label for="import-file">CSV file</label>
+      <input type="file" id="import-file" accept=".csv,text/csv" aria-describedby="import-file-hint">
+      <span class="hint" id="import-file-hint">Choose a file, or drop one on the box below. Nothing is added until you press "Add".</span>
+    </div>
+    <!-- Dragging is a shortcut only: the file chooser above always works (WCAG 2.5.7). -->
+    <div class="drop-zone" id="drop-zone" aria-hidden="true">Drop a CSV file here</div>
+    <p class="small" id="import-status" role="status"></p>
+    <label for="import-only-problems" class="check" id="import-filter" hidden>
+      <input type="checkbox" id="import-only-problems"> Only show rows with a problem
+    </label>
+    <div class="table-wrap import-wrap" id="import-wrap" hidden>
+      <table class="import-table" id="import-table" aria-busy="false">
+        <caption class="visually-hidden">Rows of the file and whether each can be added</caption>
+        <thead>
+          <tr>
+            <th scope="col" class="num">Line</th>
+            <th scope="col">Plate</th>
+            <th scope="col">Owner</th>
+            <th scope="col">Category</th>
+            <th scope="col">Status</th>
+            <th scope="col">Check</th>
+          </tr>
+        </thead>
+        <tbody id="import-body"></tbody>
+      </table>
+    </div>
+    <div class="actions">
+      <button type="button" id="import-close">Close</button>
+      <button type="button" class="primary" id="import-send" disabled>Add valid rows</button>
+    </div>
+  </dialog>
 </body>
 </html>

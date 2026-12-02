@@ -25,9 +25,11 @@ function insideFor(seconds) {
  */
 export function initInside({ table, body, empty, summary, now }) {
   function row(stay) {
+    // Registered owner, else the visitor pass it came in on, else unknown.
+    const passWho = stay.pass_id ? `${stay.pass_visitor ? `${stay.pass_visitor}, ` : ''}pass for ${stay.pass_flat}` : null;
     const who = stay.owner_name
       ? (stay.flat ? `${stay.owner_name}, ${stay.flat}` : stay.owner_name)
-      : el('span', { className: 'muted' }, 'Visitor (not registered)');
+      : passWho ?? el('span', { className: 'muted' }, 'Visitor (not registered)');
     return el('tr', { dataset: { plate: stay.plate, limitAt: stay.limit_at ?? '', why: stay.overstay_why ?? (stay.limit_at ? 'time' : '') } },
       el('td', {}, plateLink(stay.plate)),
       el('td', {}, who),

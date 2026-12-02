@@ -61,8 +61,11 @@ function renderHead({ vehicle }) {
     const register = isAdmin
       ? el('button', { type: 'button', className: 'primary', onclick: () => vehicleForm.open(null, { plate }) }, `Add vehicle ${formatPlate(plate)}`)
       : el('span', { className: 'muted' }, 'An admin can register it on the Vehicles page.');
+    // A guest expected today needs a pass, not a registry entry: anyone can make one.
+    const pass = el('a', { className: 'button-link', href: `/passes.html?${new URLSearchParams({ new: '1', plate })}` }, `Create pass for ${formatPlate(plate)}`);
     view.body.replaceChildren(el('div', { className: 'profile-main' }, plateBox(plate, { large: true }),
-      el('div', {}, el('p', {}, el('strong', {}, 'Not registered.'), ' The gate treats this plate as unknown.'), register)));
+      el('div', {}, el('p', {}, el('strong', {}, 'Not registered.'), ' The gate treats this plate as unknown unless it has a visitor pass.'),
+        el('p', { className: 'latest-actions' }, pass, register))));
     return;
   }
   view.body.replaceChildren(el('div', { className: 'profile-main' }, plateBox(plate, { large: true }),

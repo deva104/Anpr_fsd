@@ -15,6 +15,7 @@ import { createOverstayWatch } from '../src/pipeline/overstay.js';
 import { createPresence } from '../src/pipeline/presence.js';
 import { createAlerts } from '../src/alerts.js';
 import { createSettings, defaultsFromConfig } from '../src/settings.js';
+import { createPasses } from '../src/passes.js';
 import { createAttemptLimiter, createTokenBucket } from '../src/ratelimit.js';
 import { createHub } from '../src/ws.js';
 import { newDeviceToken, SESSION_COOKIE, signSessionToken } from '../src/auth.js';
@@ -86,14 +87,15 @@ export async function startTestServer(t, {
   const gate = createGate({ db, broadcast, openMs: 50, now });
   const presence = createPresence({ db });
   const alerts = createAlerts({ db, broadcast, now });
-  const ingest = createIngest({ db, gate, broadcast, now, log, snapshotDir, presence, alerts, settings });
+  const passes = createPasses({ db, broadcast, now });
+  const ingest = createIngest({ db, gate, broadcast, now, log, snapshotDir, presence, alerts, settings, passes });
   // Not started: tests move the fake clock and call overstay.check() themselves.
   const overstay = createOverstayWatch({ db, alerts, now, settings });
   const ingestLimiter = createTokenBucket(rate);
   const loginLimiter = createAttemptLimiter({ maxAttempts: 5, windowMs: 10 * 60 * 1000, now: () => clock * 1000 });
   const app = createApp({
     db, ingest, gate, ingestLimiter, broadcast, hub, loginLimiter, ingestMaxBytes: maxBytes, snapshotDir, log, now, exportMaxRows,
-    presence, alerts, settings,
+    presence, alerts, settings, passes,
   });
 
   const server = app.listen(0, '127.0.0.1');

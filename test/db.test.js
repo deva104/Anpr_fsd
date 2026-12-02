@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { MIGRATIONS, SCHEMA_VERSION, migrate, openDb, nowSeconds } from '../src/db.js';
 
 const PHASE_10_SCHEMA = readFileSync(new URL('./fixtures/phase10-schema.sql', import.meta.url), 'utf8');
-const ALL_TABLES = ['alerts', 'audit_log', 'devices', 'event_notes', 'events', 'gate_commands', 'presence', 'settings', 'users', 'vehicles', 'visits'];
+const ALL_TABLES = ['alerts', 'audit_log', 'devices', 'event_notes', 'events', 'gate_commands', 'passes', 'presence', 'settings', 'users', 'vehicles', 'visits'];
 const tablesOf = (db) => db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((r) => r.name);
 const columnsOf = (db, table) => db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all().map((r) => r.name);
 const versionOf = (db) => db.prepare('PRAGMA user_version').get().user_version;

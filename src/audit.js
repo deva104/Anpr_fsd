@@ -1,6 +1,7 @@
 // Audit log: who did what, and when. Written by the routes that change things
 // (login/logout, vehicle and device changes, CSV exports, guard decisions and notes on
-// events, manual gate opens, acknowledged alerts, users, passwords, sessions, settings).
+// events, manual gate opens, acknowledged alerts, users, passwords, sessions, settings,
+// CSV imports and visitor passes).
 import { nowSeconds } from './db.js';
 
 /** Action names, so every writer uses the same spelling. */
@@ -27,6 +28,9 @@ export const AUDIT = Object.freeze({
   USER_ROLE: 'user.role_change',
   USER_RESET_PASSWORD: 'user.reset_password',
   SETTINGS_UPDATE: 'settings.update',
+  VEHICLE_IMPORT: 'vehicle.import',
+  PASS_CREATE: 'pass.create',
+  PASS_CANCEL: 'pass.cancel',
 });
 
 const DETAILS_MAX_LENGTH = 2000;

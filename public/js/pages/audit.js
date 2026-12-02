@@ -3,7 +3,7 @@
 // turned into a readable sentence here; all of it is inserted as text, never as HTML.
 import { api } from '../api.js';
 import { initNav } from '../nav.js';
-import { el, formatDate, setBusy, timeEl, toast } from '../ui.js';
+import { el, formatDate, formatTime, setBusy, timeEl, toast } from '../ui.js';
 
 const PAGE_SIZE = 50;
 
@@ -40,7 +40,12 @@ const ACTION_LABEL = {
   'user.role_change': 'Changed user role',
   'user.reset_password': 'Reset password',
   'settings.update': 'Changed settings',
+  'vehicle.import': 'Imported vehicles',
+  'pass.create': 'Created pass',
+  'pass.cancel': 'Cancelled pass',
 };
+
+const PASS_TYPE = { guest: 'guest', cab: 'cab', delivery: 'delivery', service: 'service' };
 
 // Setting keys as the Settings page names them.
 const SETTING_LABEL = {
@@ -93,6 +98,9 @@ const DESCRIBE = {
   'user.reactivate': (d) => d.username,
   'user.role_change': (d) => `${d.username}: ${d.from} -> ${d.to}; signed out everywhere`,
   'user.reset_password': (d) => `${d.username}: new temporary password; signed out everywhere`,
+  'vehicle.import': (d) => `${d.added} added, ${d.skipped} skipped, of ${d.file_rows ?? d.rows} rows in the file`,
+  'pass.create': (d) => `${d.plate}: ${PASS_TYPE[d.type] ?? d.type} for ${d.host_flat}, ${formatTime(d.valid_from)} to ${formatTime(d.valid_until)}${d.uses_allowed === 1 ? ', one entry' : ''}`,
+  'pass.cancel': (d) => `${d.plate} (${d.host_flat})`,
   'settings.update': (d) => Object.entries(d.changes ?? {})
     .map(([key, [before, after]]) => `${SETTING_LABEL[key] ?? key}: ${before} -> ${after}`)
     .join('; '),

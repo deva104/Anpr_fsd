@@ -21,6 +21,11 @@ export function formatDuration(seconds) {
 /** Category for the limits: an unregistered car someone let in counts as a visitor. */
 export const stayCategory = (category) => category ?? 'visitor';
 
+// SQL for a stay (presence p, vehicles v, passes ps): a car on a delivery pass is a delivery,
+// any other pass a visitor; the pass's end works like a registered visitor's valid_until.
+export const STAY_CATEGORY = "COALESCE(v.category, CASE WHEN ps.type = 'delivery' THEN 'delivery' END)";
+export const STAY_UNTIL = 'COALESCE(v.valid_until, ps.valid_until)';
+
 /**
  * When a stay goes over its limit (epoch seconds), and why; null when it has no limit.
  * @param {{ category: string|null, entered_at: number, valid_until: number|null }} stay
@@ -52,8 +57,8 @@ export const limitsFrom = (settings) => ({
  */
 export function createOverstayWatch({ db, alerts, now = nowSeconds, intervalMs = 60_000, settings = staticSettings() }) {
   const inside = db.prepare(`
-    SELECT p.plate, p.entered_event_id, p.entered_at, v.category, v.valid_until
-    FROM presence p LEFT JOIN vehicles v ON v.id = p.vehicle_id`);
+    SELECT p.plate, p.entered_event_id, p.entered_at, ${STAY_CATEGORY} AS category, ${STAY_UNTIL} AS valid_until
+    FROM presence p LEFT JOIN vehicles v ON v.id = p.vehicle_id LEFT JOIN passes ps ON ps.id = p.pass_id`);
   let timer = null;
 
   /** Raise an alert for every stay over its limit that has none yet. Returns the new alerts. */

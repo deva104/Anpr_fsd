@@ -16,6 +16,7 @@ import { applyExitPolicy } from './exit-policy.js';
 import { createPresence, metaWithPresenceNote, REENTRY_NOTE } from './presence.js';
 import { ALERT_TYPES, createAlerts } from '../alerts.js';
 import { staticSettings } from '../settings.js';
+import { createPasses } from '../passes.js';
 import { DeviceAuthError, ValidationError } from './errors.js';
 import { attachNotes, EVENT_VIEW_SELECT } from './event-view.js';
 
@@ -35,6 +36,7 @@ const IMAGE_KINDS = new Set(['full', 'plate']);
  * @param {(message: string) => void} [deps.log]
  * @param {ReturnType<import('./presence.js').createPresence>} deps.presence   who is inside
  * @param {ReturnType<import('../alerts.js').createAlerts>} deps.alerts        guard alerts
+ * @param {ReturnType<import('../passes.js').createPasses>} [deps.passes]      visitor passes
  * @param {{ get: (key: string) => any }} [deps.settings]  live settings (confAuto, debounceSeconds,
  *        exitPolicy), read on every call so a change on the Settings page applies to the next read.
  *        Without it, the three values below (or their .env defaults) are fixed.
@@ -57,6 +59,7 @@ export function createIngest({
   // Both only wrap the database, so separate instances (the default) behave the same.
   presence = createPresence({ db }),
   alerts = createAlerts({ db, broadcast, now }),
+  passes = createPasses({ db, broadcast, now }),
 }) {
   // Prepared once; the closure keeps them for every call.
   const sql = {
@@ -74,11 +77,11 @@ export function createIngest({
       WHERE length(plate) BETWEEN ? AND ?`),
     insertEvent: db.prepare(`
       INSERT INTO events (device_id, external_id, plate_raw, plate, confidence, captured_at, received_at,
-                          direction, decision, reason, vehicle_id, source_user_id, meta)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+                          direction, decision, reason, vehicle_id, pass_id, source_user_id, meta)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     setImages: db.prepare('UPDATE events SET image_full = ?, image_plate = ? WHERE id = ?'),
     improveEvent: db.prepare(`
-      UPDATE events SET plate_raw = ?, confidence = ?, decision = ?, reason = ?, vehicle_id = ?
+      UPDATE events SET plate_raw = ?, confidence = ?, decision = ?, reason = ?, vehicle_id = ?, pass_id = ?
       WHERE id = ?`),
     view: db.prepare(`${EVENT_VIEW_SELECT} WHERE e.id = ?`),
   };
@@ -100,24 +103,41 @@ export function createIngest({
   // Step 6: the entry rules (decide.js), then the exit rules for an OUT lane, which need to
   // know whether the plate's entry was recorded.
   function decideFor(read, at) {
-    const vehicles = sql.candidates.all(read.plate.length - 1, read.plate.length + 1);
-    const verdict = decide({ plate: read.plate, confidence: read.confidence, now: at }, vehicles, { confAuto: settings.get('confAuto') });
+    const [shortest, longest] = [read.plate.length - 1, read.plate.length + 1];
+    const vehicles = sql.candidates.all(shortest, longest);
+    const passList = passes.forDecision(at, shortest, longest);
+    const verdict = decide(
+      { plate: read.plate, confidence: read.confidence, now: at, direction: read.direction },
+      vehicles, { confAuto: settings.get('confAuto') }, passList,
+    );
     const inside = presence.isInside(read.plate);
     return { ...applyExitPolicy(verdict, { direction: read.direction, inside, plate: read.plate, policy: settings.get('exitPolicy') }), inside };
   }
 
   /**
-   * The gate opened for this read: update who is inside, and for a blocked car let out of
-   * an exit lane, store an alert. Runs inside the event's transaction; returns the alert
-   * (if any) to announce after the commit.
+   * The gate opened for this read: update who is inside, count the use of a visitor pass on
+   * the way in, and for a blocked car let out of an exit lane, store an alert. Runs inside the
+   * event's transaction; returns what to announce after the commit.
+   * @returns {{ alert: object|null, usedPass: number|null }}
    */
   function admit(eventId, read, outcome, at, deviceId) {
+    let usedPass = null;
     if (outcome.gateAction === 'open') {
-      presence.record({ eventId, plate: read.plate, vehicleId: outcome.vehicleId, direction: read.direction, at, deviceId });
+      presence.record({
+        eventId, plate: read.plate, vehicleId: outcome.vehicleId, passId: outcome.passId ?? null, direction: read.direction, at, deviceId,
+      });
+      if (read.direction === 'IN' && outcome.passId && passes.use(outcome.passId)) usedPass = outcome.passId;
     }
-    return outcome.alert
+    const alert = outcome.alert
       ? alerts.raise({ type: ALERT_TYPES.BLOCKED_EXIT, plate: read.plate, eventId, message: outcome.alert }, { announce: false })
       : null;
+    return { alert, usedPass };
+  }
+
+  /** After the commit: tell every browser about a new alert or a pass that was used. */
+  function announce({ alert, usedPass }) {
+    if (alert) alerts.announce(alert);
+    if (usedPass) passes.announce(usedPass);
   }
 
   // A camera may resend an event it thinks failed. Its own event id catches that; without
@@ -142,13 +162,14 @@ export function createIngest({
 
     const verdict = decideFor(read, receivedAt);
     const changed = verdict.decision !== existing.decision;
-    const alert = transaction(db, () => {
-      sql.improveEvent.run(read.plateRaw, read.confidence, verdict.decision, verdict.reason, verdict.vehicleId, existing.id);
+    const admitted = transaction(db, () => {
+      sql.improveEvent.run(read.plateRaw, read.confidence, verdict.decision, verdict.reason, verdict.vehicleId,
+        verdict.passId ?? null, existing.id);
       // Presence moves only when the better read changes what the gate does.
-      return changed ? admit(existing.id, read, verdict, receivedAt, deviceId) : null;
+      return changed ? admit(existing.id, read, verdict, receivedAt, deviceId) : { alert: null, usedPass: null };
     });
     broadcast('event:updated', viewOf(existing.id));
-    if (alert) alerts.announce(alert);
+    announce(admitted);
     // In practice this is "review (low confidence)" becoming "allowed": the car is still at
     // the barrier, so open it rather than make it wait for a guard.
     if (changed) runGate(existing.id, deviceId, verdict.gateAction);
@@ -204,17 +225,17 @@ export function createIngest({
       ? metaWithPresenceNote(read.meta, REENTRY_NOTE)
       : read.meta;
 
-    const { eventId, alert } = transaction(db, () => {                              // step 7
+    const { eventId, admitted } = transaction(db, () => {                           // step 7
       const id = Number(sql.insertEvent.run(
         device.id, key, read.plateRaw, read.plate, read.confidence, read.capturedAt, receivedAt,
-        read.direction, verdict.decision, verdict.reason, verdict.vehicleId, read.sourceUserId, meta,
+        read.direction, verdict.decision, verdict.reason, verdict.vehicleId, verdict.passId ?? null, read.sourceUserId, meta,
       ).lastInsertRowid);
       saveImages(id, read.images);
-      return { eventId: id, alert: admit(id, read, verdict, receivedAt, device.id) };
+      return { eventId: id, admitted: admit(id, read, verdict, receivedAt, device.id) };
     });
 
     broadcast('event:new', viewOf(eventId));                                        // step 8
-    if (alert) alerts.announce(alert);
+    announce(admitted);
     runGate(eventId, device.id, verdict.gateAction);                                // step 9
     return { status: 'ok', eventId, decision: verdict.decision, reason: verdict.reason };
   };

@@ -167,12 +167,42 @@ CREATE TABLE settings (
 CREATE INDEX idx_audit_user_action ON audit_log (user_id, action, created_at);
 `;
 
+const MIGRATION_5 = `
+-- Phase 15: visitor passes. A pass lets one plate in for a set window, for a flat, without
+-- adding the car to the registry. uses_allowed NULL = as often as needed inside the window.
+CREATE TABLE passes (
+  id            INTEGER PRIMARY KEY,
+  plate         TEXT    NOT NULL,                       -- normalised, a registry-style plate
+  visitor_name  TEXT,
+  host_flat     TEXT    NOT NULL,
+  type          TEXT    NOT NULL CHECK (type IN ('guest', 'cab', 'delivery', 'service')),
+  valid_from    INTEGER NOT NULL,
+  valid_until   INTEGER NOT NULL,
+  uses_allowed  INTEGER CHECK (uses_allowed IS NULL OR uses_allowed >= 1),
+  uses_count    INTEGER NOT NULL DEFAULT 0,
+  note          TEXT,
+  created_by    INTEGER REFERENCES users(id),
+  created_at    INTEGER NOT NULL,
+  cancelled_at  INTEGER,
+  cancelled_by  INTEGER REFERENCES users(id),
+  CHECK (valid_until > valid_from)
+);
+CREATE INDEX idx_passes_plate ON passes (plate, valid_until);
+CREATE INDEX idx_passes_until ON passes (valid_until);
+
+-- Which pass a read used (or, for "possible misread", which pass it may be), and which pass
+-- a car inside came in on: the Inside now panel and the overstay check use its window.
+ALTER TABLE events ADD COLUMN pass_id INTEGER REFERENCES passes(id) ON DELETE SET NULL;
+ALTER TABLE presence ADD COLUMN pass_id INTEGER REFERENCES passes(id) ON DELETE SET NULL;
+`;
+
 /** Every migration, in order. version is the user_version the database has afterwards. */
 export const MIGRATIONS = Object.freeze([
   { version: 1, name: 'schema of phases 1-10', sql: SCHEMA_V1 },
   { version: 2, name: 'gate_commands.reason, event_notes', sql: MIGRATION_2 },
   { version: 3, name: 'presence, visits, alerts', sql: MIGRATION_3 },
   { version: 4, name: 'users.token_version, users.must_change_password, settings', sql: MIGRATION_4 },
+  { version: 5, name: 'passes, events.pass_id, presence.pass_id', sql: MIGRATION_5 },
 ]);
 export const SCHEMA_VERSION = MIGRATIONS.at(-1).version;
 

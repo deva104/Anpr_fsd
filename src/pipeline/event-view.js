@@ -8,11 +8,13 @@ SELECT e.id, e.device_id, d.name AS device_name, e.external_id,
        e.plate_raw, e.plate, e.confidence, e.captured_at, e.received_at, e.direction,
        e.decision, e.reason, e.vehicle_id,
        v.plate AS vehicle_plate, v.owner_name, v.flat, v.category AS vehicle_category,
+       e.pass_id, ps.plate AS pass_plate, ps.visitor_name AS pass_visitor, ps.host_flat AS pass_flat, ps.type AS pass_type,
        e.image_full, e.image_plate, e.source_user_id,
        e.resolved_action, e.resolved_by, ru.username AS resolved_by_name, e.resolved_at
 FROM events e
 JOIN devices d ON d.id = e.device_id
 LEFT JOIN vehicles v ON v.id = e.vehicle_id
+LEFT JOIN passes ps ON ps.id = e.pass_id
 LEFT JOIN users ru ON ru.id = e.resolved_by`;
 
 /**

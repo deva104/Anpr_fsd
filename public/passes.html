@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Visitor passes · Gate Console</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/pages/passes.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <a class="brand" href="/">Gate Console</a>
+    <nav aria-label="Main">
+      <ul>
+        <li><a href="/">Live Gate</a></li>
+        <li><a href="/vehicles.html">Vehicles</a></li>
+        <li><a href="/passes.html">Passes</a></li>
+        <li><a href="/devices.html">Devices</a></li>
+        <li><a href="/history.html">History</a></li>
+        <li><a href="/users.html" data-admin-only>Users</a></li>
+        <li><a href="/settings.html" data-admin-only>Settings</a></li>
+        <li><a href="/audit.html" data-admin-only>Audit log</a></li>
+      </ul>
+    </nav>
+    <form class="global-search" role="search" aria-label="Find a plate" action="/vehicle.html" novalidate autocomplete="off">
+      <label for="global-q" class="visually-hidden">Find a plate</label>
+      <input id="global-q" name="plate" type="search" maxlength="20" spellcheck="false" autocapitalize="characters"
+             placeholder="Find a plate" aria-describedby="global-q-error">
+      <button type="submit">Find</button>
+      <span class="field-error" id="global-q-error"></span>
+    </form>
+    <div class="user-box">
+      <a href="/account.html" data-user>Account</a>
+      <button type="button" data-logout>Log out</button>
+    </div>
+    <div class="global-results" id="global-results" aria-live="polite"></div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section class="panel passes-intro" aria-labelledby="passes-title">
+      <div class="panel-head">
+        <h1 id="passes-title">Visitor passes</h1>
+        <button type="button" class="primary guard-action" id="new-pass">New pass</button>
+      </div>
+      <p class="muted small">
+        A pass lets one car in for a flat during a set time, without adding it to the registry.
+        The gate reads the plate and opens by itself. A blocked or expired registered vehicle is
+        never let in by a pass. All times are India time.
+      </p>
+      <p class="small" id="passes-status" role="status"></p>
+    </section>
+
+    <section class="panel" aria-labelledby="active-title">
+      <h2 id="active-title">Active <span class="count" id="active-count"></span></h2>
+      <div class="table-wrap">
+        <table class="passes-table" id="active-table" aria-busy="true">
+          <caption class="visually-hidden">Active passes: they let the car in now</caption>
+          <thead>
+            <tr>
+              <th scope="col">Plate</th>
+              <th scope="col">For</th>
+              <th scope="col">Type</th>
+              <th scope="col">Valid</th>
+              <th scope="col">Uses</th>
+              <th scope="col"><span class="visually-hidden">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody id="active-body"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="active-empty" hidden>No active passes. When a guest phones ahead, use New pass.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="upcoming-title">
+      <h2 id="upcoming-title">Upcoming <span class="count" id="upcoming-count"></span></h2>
+      <div class="table-wrap">
+        <table class="passes-table" id="upcoming-table" aria-busy="true">
+          <caption class="visually-hidden">Upcoming passes: they start later</caption>
+          <thead>
+            <tr>
+              <th scope="col">Plate</th>
+              <th scope="col">For</th>
+              <th scope="col">Type</th>
+              <th scope="col">Valid</th>
+              <th scope="col">Uses</th>
+              <th scope="col"><span class="visually-hidden">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody id="upcoming-body"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="upcoming-empty" hidden>No upcoming passes. A pass for later today or tomorrow shows here until it starts.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="ended-title">
+      <h2 id="ended-title">Ended <span class="muted small">(the latest 50)</span></h2>
+      <div class="table-wrap">
+        <table class="passes-table" id="ended-table" aria-busy="true">
+          <caption class="visually-hidden">Ended passes, most recently made first</caption>
+          <thead>
+            <tr>
+              <th scope="col">Plate</th>
+              <th scope="col">For</th>
+              <th scope="col">Type</th>
+              <th scope="col">Valid</th>
+              <th scope="col">Uses</th>
+              <th scope="col">Ended</th>
+            </tr>
+          </thead>
+          <tbody id="ended-body"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="ended-empty" hidden>No ended passes yet. Used, expired and cancelled passes are listed here.</p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>Gate Console</p>
+    <ul aria-label="About">
+      <!-- The privacy notice arrives in Phase 17; hidden until then. -->
+      <li hidden><a href="/privacy.html">Privacy notice</a></li>
+      <li><a href="/#shortcuts">Keyboard shortcuts</a></li>
+    </ul>
+  </footer>
+
+  <!-- A new pass. Opened by New pass, or from Live Gate with the plate filled in. -->
+  <dialog id="pass-dialog" class="pass-dialog" aria-labelledby="pass-dialog-title">
+    <h2 id="pass-dialog-title">New pass</h2>
+    <form id="pass-form" class="pass-form" novalidate autocomplete="off">
+      <div class="field">
+        <label for="p-plate">Plate</label>
+        <input id="p-plate" name="plate" required maxlength="20" spellcheck="false" autocapitalize="characters"
+               placeholder="GJ01ZZ0001" aria-describedby="p-plate-hint p-plate-error" autofocus>
+        <span class="hint" id="p-plate-hint">Like GJ01ZZ0001. Spaces and dashes are ignored.</span>
+        <span class="field-error" id="p-plate-error"></span>
+      </div>
+      <fieldset class="choice-row">
+        <legend>Type</legend>
+        <label for="p-type-guest" class="check"><input type="radio" id="p-type-guest" name="type" value="guest" checked> Guest</label>
+        <label for="p-type-cab" class="check"><input type="radio" id="p-type-cab" name="type" value="cab"> Cab</label>
+        <label for="p-type-delivery" class="check"><input type="radio" id="p-type-delivery" name="type" value="delivery"> Delivery</label>
+        <label for="p-type-service" class="check"><input type="radio" id="p-type-service" name="type" value="service"> Service</label>
+        <span class="field-error" id="type-error"></span>
+      </fieldset>
+      <div class="pass-who">
+        <div class="field">
+          <label for="p-flat">Flat</label>
+          <input id="p-flat" name="host_flat" required maxlength="20" placeholder="A-503" aria-describedby="p-flat-hint p-flat-error">
+          <span class="hint" id="p-flat-hint">Who the visitor is going to.</span>
+          <span class="field-error" id="p-flat-error"></span>
+        </div>
+        <div class="field">
+          <label for="p-name">Visitor name <span class="muted">(optional)</span></label>
+          <input id="p-name" name="visitor_name" maxlength="60" aria-describedby="p-name-error">
+          <span class="field-error" id="p-name-error"></span>
+        </div>
+      </div>
+      <fieldset class="choice-row">
+        <legend>When</legend>
+        <label for="p-when-2h" class="check"><input type="radio" id="p-when-2h" name="when" value="next2h" checked> Next 2 hours</label>
+        <label for="p-when-today" class="check"><input type="radio" id="p-when-today" name="when" value="today"> Rest of today</label>
+        <label for="p-when-tomorrow" class="check"><input type="radio" id="p-when-tomorrow" name="when" value="tomorrow"> Tomorrow 09:00-21:00</label>
+        <label for="p-when-custom" class="check"><input type="radio" id="p-when-custom" name="when" value="custom"> Custom</label>
+        <span class="field-error" id="when-error"></span>
+      </fieldset>
+      <div class="pass-custom" id="p-custom" hidden>
+        <div class="field">
+          <label for="p-from">From (India time)</label>
+          <input id="p-from" name="valid_from" type="datetime-local" aria-describedby="p-from-error">
+          <span class="field-error" id="p-from-error"></span>
+        </div>
+        <div class="field">
+          <label for="p-until">Until (India time)</label>
+          <input id="p-until" name="valid_until" type="datetime-local" aria-describedby="p-until-hint p-until-error">
+          <span class="hint" id="p-until-hint">At most 7 days after the start.</span>
+          <span class="field-error" id="p-until-error"></span>
+        </div>
+      </div>
+      <p class="small" id="p-window" aria-live="polite"></p>
+      <label for="p-once" class="check"><input type="checkbox" id="p-once" name="allow_once"> Allow once (the pass ends after the car comes in)</label>
+      <div class="field">
+        <label for="p-note">Note <span class="muted">(optional)</span></label>
+        <input id="p-note" name="note" maxlength="200" aria-describedby="p-note-error">
+        <span class="field-error" id="p-note-error"></span>
+      </div>
+      <div class="actions">
+        <button type="button" id="pass-cancel">Cancel</button>
+        <button type="submit" class="primary" id="pass-save">Create pass</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

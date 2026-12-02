@@ -5,6 +5,7 @@ import { api } from '../api.js';
 import { initNav } from '../nav.js';
 import { badge, confirmDialog, debounce, el, formatDate, plateLink, replaceKeepingFocus, setBusy, toast } from '../ui.js';
 import { createVehicleForm } from './vehicle-form.js';
+import { initVehicleImport } from './vehicle-import.js';
 
 const SEARCH_DELAY_MS = 250;
 const CATEGORY_LABEL = { resident: 'Resident', staff: 'Staff', visitor: 'Visitor', delivery: 'Delivery' };
@@ -198,6 +199,11 @@ async function start() {
   const user = await initNav();
   state.isAdmin = user.role === 'admin';
   view.add.hidden = !state.isAdmin;
+  if (state.isAdmin) {
+    const importButton = $('#import-vehicles');
+    importButton.hidden = false;
+    initVehicleImport({ button: importButton, dialog: $('#import-dialog'), onImported: reload });
+  }
   view.actionsHeader.hidden = !state.isAdmin;
   view.readOnly.hidden = state.isAdmin;
 

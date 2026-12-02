@@ -134,10 +134,19 @@ starting point for future cameras (not registered).
 | 2 | exact match, valid_until passed (or valid_from in future) | expired | Pass expired | deny |
 | 3 | exact match, confidence < `CONF_AUTO` (85) | review | Low confidence (60) | wait for guard |
 | 4 | exact match | allowed | Registered resident | open (auto) |
-| 5 | exactly one registered plate at Levenshtein distance 1 (plate length >= 6) | review | Possible misread of KA05MG1909 | wait |
+| 4b | no registered match; a visitor pass for the plate (Phase 15, see below) | allowed / review / expired | Visitor pass: guest of A-503; Pass already used; Pass not yet valid | open / wait / deny |
+| 5 | exactly one registered plate, or plate of an active pass, at Levenshtein distance 1 (plate length >= 6) | review | Possible misread of KA05MG1909 | wait |
 | 6 | more than one at distance 1 | review | Ambiguous: matches 2 vehicles | wait |
 | 7 | otherwise | unknown | Not registered | wait |
 
+   Rule 4b (visitor passes): a blocked or expired registered vehicle always wins (rules 1-4
+   come first). Otherwise a pass for the plate that is inside its window, not cancelled and
+   with a use left gives allowed ("Visitor pass: guest of A-503"; cab/delivery/service say
+   "Cab pass: for A-503" etc.), or review when the confidence is below `CONF_AUTO`. A pass
+   inside its window with no uses left gives expired "Pass already used"; one that has not
+   started gives expired "Pass not yet valid". Ended or cancelled passes are ignored (the car
+   is unknown). An entry the gate opens for (automatically or a guard's approve) uses one
+   use; leaving never does, so an "allow once" guest can drive out.
 6. Persist event; save images to `data/snapshots/<eventId>_<kind>.jpg` (server-generated names).
 7. Broadcast `event:new` over WebSocket.
 8. Gate (`src/pipeline/gate.js`): allowed -> `open` (trigger 'auto'); blocked/expired -> `deny`.
@@ -185,13 +194,23 @@ event_notes(id INTEGER PK, event_id INTEGER NOT NULL REFERENCES events(id) ON DE
             user_id INTEGER NOT NULL REFERENCES users(id),
             text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND 200), created_at INTEGER NOT NULL)
             -- migration 2
-presence(plate TEXT PK, vehicle_id, entered_event_id, entered_at INTEGER NOT NULL, device_id)   -- migration 3
+presence(plate TEXT PK, vehicle_id, entered_event_id, entered_at INTEGER NOT NULL, device_id,  -- migration 3
+         pass_id)                                                                            -- migration 5
 visits(id PK, plate, vehicle_id, entry_event_id, exit_event_id, entered_at, exited_at, duration_s)
 alerts(id PK, type CHECK(type IN ('overstay','blocked_exit')), plate, event_id, message,
        created_at, ack_by, ack_at)
 settings(key TEXT PK, value TEXT NOT NULL, updated_by, updated_at INTEGER NOT NULL)   -- migration 4
   -- index (migration 4): audit_log(user_id, action, created_at) for last login / recent sign-ins
+passes(id PK, plate NOT NULL, visitor_name, host_flat NOT NULL,                       -- migration 5
+       type CHECK(type IN ('guest','cab','delivery','service')), valid_from NOT NULL, valid_until NOT NULL,
+       uses_allowed (NULL = unlimited), uses_count DEFAULT 0, note, created_by, created_at,
+       cancelled_at, cancelled_by, CHECK(valid_until > valid_from))
+  -- events.pass_id (migration 5): the pass a read used, or for "possible misread" the suggested one
 ```
+- Visitor passes (`src/passes.js`, Phase 15): guards and admins make them; registry-style
+  plate, at most 7 days long, start at most 30 days ahead, not for a plate in the registry
+  (the registry decides for it). A car inside on a pass counts as a visitor (a delivery pass
+  as a delivery) and the pass end works like a registered visitor's valid_until for overstay.
 - Live settings (`src/settings.js`, Phase 14): the `.env` values are the defaults, a value an
   admin saves on the Settings page wins. One in-memory object is shared by the pipeline
   (confAuto, debounceSeconds, exitPolicy), the gate (gateOpenSeconds), the overstay timer, the
@@ -240,6 +259,11 @@ settings(key TEXT PK, value TEXT NOT NULL, updated_by, updated_at INTEGER NOT NU
 | GET | /api/events/export.csv (same filters) | admin |
 | GET | /api/vehicles?q= | logged in |
 | POST, PUT /:id, DELETE /:id | /api/vehicles | admin |
+| GET | /api/vehicles/plates (every registered plate, for the import's duplicate check) | admin |
+| POST | /api/vehicles/import `{rows: [...], file_rows}` (at most 2000; each row checked again, one transaction; result per row) | admin |
+| GET | /api/passes (active, upcoming, latest 50 ended) | logged in |
+| POST | /api/passes `{plate, type, host_flat, visitor_name, valid_from, valid_until, allow_once, note}` | logged in |
+| POST | /api/passes/:id/cancel | logged in |
 | GET | /api/devices | logged in |
 | POST | /api/devices (returns token once) | admin |
 | PUT | /api/devices/:id (name, direction, enabled) | admin |
@@ -260,7 +284,9 @@ Errors are always JSON `{ "error": "message" }` with a proper status code (400/4
 - Server -> client messages `{ "type": ..., "data": ... }`:
   `event:new`, `event:updated`, `event:resolved`, `gate:command`, `gate:state`, `device:status`,
   `event:note` (`{ eventId, note }`, Phase 12), `alert:new` and `alert:ack` (the alert row,
-  Phase 13), `settings:updated` (`{ values, changed }`, Phase 14). Event data includes `notes: [...]`;
+  Phase 13), `settings:updated` (`{ values, changed }`, Phase 14), `pass:changed` (the pass, on
+  create, cancel and each use, Phase 15). Event data includes `notes: [...]` and the pass fields
+  (`pass_id`, `pass_plate`, `pass_flat`, `pass_visitor`, `pass_type`);
   `gate:command` data includes `reason` (set for manual opens).
 - Client reconnects with backoff (1s, 2s, 4s, max 10s) and refetches the latest events after
   reconnecting so nothing is missed.
@@ -286,7 +312,8 @@ Errors are always JSON `{ "error": "message" }` with a proper status code (400/4
 - Audit log: login, logout, vehicle create/update/delete, device create/update/rotate,
   event resolve, `auth.password_change`, `auth.sign_out_everywhere`, `user.create`,
   `user.deactivate`, `user.reactivate`, `user.role_change`, `user.reset_password` (never the
-  password), `settings.update` (each change as [old, new]).
+  password), `settings.update` (each change as [old, new]), `vehicle.import` (counts),
+  `pass.create`, `pass.cancel`.
 
 ---
 
@@ -317,7 +344,10 @@ per-browser Live Gate preferences in localStorage: `gate.alarmMuted`, `gate.shor
      saved in localStorage.
 3. **vehicles.html**: search box (debounced input), table, add/edit form in a `<dialog>`,
    client-side validation with the same regex + server errors shown inline, status toggle,
-   delete with confirm.
+   delete with confirm. Admins: "Import CSV" (Phase 15) with a file chooser (always works) and
+   a drop zone, a "Download template" link (`/templates/vehicles.csv`), a preview marking each
+   row valid or invalid with the reason (`csv.js` parser, `vehicle-rules.js` checks shared with
+   the form, duplicates in the file and against the registry), then "48 added, 2 skipped".
 4. **devices.html** (plug-and-play): device list (type, direction, last seen, enabled), "Add
    device" form (name, input type from /api/adapters, direction) -> shows URL + token once with
    a Copy button (Clipboard API) and the adapter's setup instructions; rotate token; enable/disable.
@@ -331,6 +361,10 @@ per-browser Live Gate preferences in localStorage: `gate.alarmMuted`, `gate.shor
    sign-ins; Sign out everywhere; this browser's Live Gate preferences.
 9. **settings.html** (admin, Phase 14): the live settings, built from GET /api/settings,
    grouped, each with its range, default and last change; only changed values are sent.
+10. **passes.html** (everyone, Phase 15): New pass dialog (presets Next 2 hours / Rest of today /
+    Tomorrow 09:00-21:00 / Custom in India time, type radios, plate checked as typed, Allow
+    once); Active, Upcoming and Ended lists with Cancel and "Copy message". Live Gate (latest
+    panel) and an unregistered plate's profile link to `passes.html?new=1&plate=...`.
 
 ### Gate simulator (on index.html)
 - Preset buttons generated from `public/js/scenarios.js`:
@@ -372,17 +406,17 @@ limits on login and ingest; WebSocket auth; JSON error messages never leak stack
 gate-console/
   CLAUDE.md  README.md  package.json  .env.example  .gitignore
   src/
-    server.js  config.js  db.js  auth.js  ws.js  audit.js  ratelimit.js  settings.js  passwords.js
+    server.js  config.js  db.js  auth.js  ws.js  audit.js  ratelimit.js  settings.js  passwords.js  passes.js
     pipeline/  ingest.js  normalize.js  decide.js  gate.js  errors.js
     adapters/  index.js  manual.js  generic-http.js  _template.js
-    routes/    auth.js  events.js  vehicles.js  devices.js  stats.js  audit.js  users.js  settings.js
+    routes/    auth.js  events.js  vehicles.js  devices.js  stats.js  audit.js  users.js  settings.js  passes.js
   public/
     login.html  index.html  vehicles.html  devices.html  history.html  audit.html
-    users.html  account.html  settings.html
+    users.html  account.html  settings.html  passes.html  templates/vehicles.csv
     css/style.css
-    js/ api.js  ws.js  ui.js  nav.js  scenarios.js  prefs.js  passwords.js
+    js/ api.js  ws.js  ui.js  nav.js  scenarios.js  prefs.js  passwords.js  csv.js  vehicle-rules.js
     js/pages/ login.js  live.js  vehicles.js  devices.js  history.js  audit.js
-              users.js  account.js  settings.js
+              users.js  account.js  settings.js  passes.js  vehicle-import.js
   tools/  seed.js  fake-camera.js  e2e.js
   test/   normalize.test.js  decide.test.js  generic-http.test.js  pipeline.test.js
   data/   (gitignored) gate.db  snapshots/

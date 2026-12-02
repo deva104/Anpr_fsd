@@ -209,6 +209,20 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button.primary:hover { background: #1a438f; }
 button.danger { color: var(--blocked); border-color: var(--blocked); }
 button.approve { color: var(--allowed); border-color: var(--allowed); }
+/* A link to another page that sits among buttons ("Create pass for ..."): it looks like one. */
+a.button-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  padding: 4px 10px;
+  font-size: 0.9rem;
+  color: var(--text);
+  text-decoration: none;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+a.button-link:hover { background: var(--bg); }
 
 button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
 
@@ -565,7 +579,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
 .waiting-long { color: var(--expired); }
 
 /* Notes on the latest read, and the form to add one. */
-.latest-actions { margin: 0; }
+.latest-actions { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .notes { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
 .notes h3 { margin-bottom: 4px; }
 .notes-list { margin: 0 0 6px; padding-left: 18px; font-size: 0.9rem; }
@@ -859,3 +873,47 @@ kbd {
 .settings-group select { max-width: 100%; }
 .settings-form > .actions { display: flex; justify-content: flex-end; }
 #settings-status { margin: 6px 0 0; min-height: 1.4em; }
+
+/* =====================================================================
+   Page: vehicles.html, CSV import (Phase 15)
+   ===================================================================== */
+.head-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.import-dialog { width: 100%; max-width: min(820px, calc(100vw - 32px)); }
+.import-dialog h2 { margin-bottom: 8px; }
+.import-dialog p { margin: 0 0 8px; }
+.import-pick { margin-bottom: 8px; }
+/* The drop zone is a shortcut only; the file chooser above always works (WCAG 2.5.7). */
+.drop-zone {
+  padding: 18px 12px;
+  text-align: center;
+  color: var(--muted);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  margin-bottom: 8px;
+}
+.drop-zone[data-over="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+#import-status { min-height: 1.4em; }
+.import-wrap { max-height: 45vh; }
+.import-table td { white-space: nowrap; }
+.import-table td.import-bad, .import-table td.import-ok { white-space: normal; min-width: 220px; }
+/* Each result says Valid / Invalid (or Added / Skipped) in words; the colour repeats it. */
+.import-ok strong { color: var(--allowed); }
+.import-bad strong { color: var(--blocked); }
+
+/* =====================================================================
+   Page: passes.html (Phase 15)
+   ===================================================================== */
+.passes-intro, .passes-intro + .panel, main > .panel + .panel { margin-bottom: var(--gap); }
+.passes-intro p { margin: 0 0 4px; }
+#passes-status { min-height: 1.4em; overflow-wrap: anywhere; }
+.passes-table td { white-space: nowrap; }
+.passes-table td.col-actions { width: 1%; }
+.pass-dialog { width: 100%; max-width: min(560px, calc(100vw - 32px)); }
+.pass-dialog h2 { margin-bottom: 10px; }
+.pass-form { display: flex; flex-direction: column; gap: 8px; }
+.pass-form p { margin: 0; }
+.choice-row { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.choice-row legend { width: 100%; }
+.choice-row .field-error { flex-basis: 100%; }
+.pass-who, .pass-custom { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 8px; }
+.pass-custom[hidden] { display: none; }

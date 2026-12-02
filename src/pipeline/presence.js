@@ -14,10 +14,11 @@ export const REENTRY_NOTE = 're-entry without exit';
 /** @param {{ db: import('node:sqlite').DatabaseSync }} deps */
 export function createPresence({ db }) {
   const sql = {
-    get: db.prepare('SELECT plate, vehicle_id, entered_event_id, entered_at, device_id FROM presence WHERE plate = ?'),
+    get: db.prepare('SELECT plate, vehicle_id, pass_id, entered_event_id, entered_at, device_id FROM presence WHERE plate = ?'),
     upsert: db.prepare(`
-      INSERT INTO presence (plate, vehicle_id, entered_event_id, entered_at, device_id) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT (plate) DO UPDATE SET vehicle_id = excluded.vehicle_id, entered_event_id = excluded.entered_event_id,
+      INSERT INTO presence (plate, vehicle_id, pass_id, entered_event_id, entered_at, device_id) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (plate) DO UPDATE SET vehicle_id = excluded.vehicle_id, pass_id = excluded.pass_id,
+                                        entered_event_id = excluded.entered_event_id,
                                         entered_at = excluded.entered_at, device_id = excluded.device_id`),
     remove: db.prepare('DELETE FROM presence WHERE plate = ?'),
     visit: db.prepare(`
@@ -32,15 +33,16 @@ export function createPresence({ db }) {
 
     /**
      * Record a read the gate opened for.
-     * @param {{ eventId: number, plate: string, vehicleId: number|null, direction: 'IN'|'OUT',
-     *           at: number, deviceId: number }} read
+     * @param {{ eventId: number, plate: string, vehicleId: number|null, passId?: number|null,
+     *           direction: 'IN'|'OUT', at: number, deviceId: number }} read
+     *        passId: the visitor pass it came in on (Phase 15), for the overstay check
      * @returns {{ change: 'entered'|'reentered'|'left'|'left_without_entry' }}
      */
-    record({ eventId, plate, vehicleId, direction, at, deviceId }) {
+    record({ eventId, plate, vehicleId, passId = null, direction, at, deviceId }) {
       const inside = sql.get.get(plate);
       if (direction === 'IN') {
         if (inside) sql.visit.run(plate, inside.vehicle_id, inside.entered_event_id, null, inside.entered_at, null, null);
-        sql.upsert.run(plate, vehicleId, eventId, at, deviceId);
+        sql.upsert.run(plate, vehicleId, passId, eventId, at, deviceId);
         return { change: inside ? 'reentered' : 'entered' };
       }
       sql.remove.run(plate);

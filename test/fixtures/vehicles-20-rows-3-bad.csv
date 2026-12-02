@@ -1,0 +1,21 @@
+﻿plate,owner_name,flat,phone,category,status,valid_from,valid_until,notes
+MH04KL2201,S. Kulkarni,C-302,9800000123,resident,allowed,,,
+MH04KL2202,"Joshi, A.",C-303,,resident,allowed,,,"Second car, red"
+MH04KL2203,P. Nair,C-304,+919800000124,Resident,,,,
+MH1234,Typo Plate,C-305,,resident,allowed,,,
+MH04KL2205,R. Iyer,C-306,,staff,allowed,,,Night shift
+MH04KL2206,K. Shah,C-307,,resident,blocked,,,Unpaid dues
+MH04KL2207,City Plumbing,,,visitor,allowed,2026-12-01,2026-12-31,"Weekdays only, 10:00 to 18:00"
+KA05MG1909,Duplicate of a registered car,A-503,,resident,allowed,,,
+MH04KL2209,Fresh Mart,,,delivery,allowed,2026-12-01,2027-01-31,
+MH04KL2210,M. Rao,D-101,,resident,allowed,,,
+MH04KL2211,T. Das,D-102,,guest,allowed,,,Wrong category
+MH04KL2212,V. Menon,D-103,,resident,allowed,,,
+MH04KL2213,N. Pillai,D-104,,resident,allowed,,,
+MH04KL2214,G. Reddy,D-105,,resident,allowed,,,
+MH04KL2215,H. Bose,D-106,,resident,allowed,,,
+MH04KL2216,"Sen, Ritu",D-107,,resident,allowed,,,
+MH04KL2217,J. Kapoor,D-108,,staff,allowed,,,
+MH04KL2218,L. Gupta,D-109,,resident,allowed,,,
+MH04KL2219,Q. Ali,D-110,,resident,allowed,,,
+MH04KL2220,Z. Khan,D-111,,resident,allowed,,,

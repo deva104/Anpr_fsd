@@ -259,10 +259,13 @@ function renderLatest() {
     el('span', { className: 'decision' }, DECISION_LABEL[event.decision] ?? event.decision),
     event.reason ?? '');
 
-  // A "possible misread" links the suggested vehicle, whose plate differs from the read.
-  const rows = event.vehicle_id !== null && event.vehicle_plate !== event.plate
-    ? [['Possible match', `${event.vehicle_plate}, ${ownerText(event)}`]]
-    : [['Owner', event.owner_name ? ownerText(event) : 'Not registered']];
+  // A "possible misread" links the suggested vehicle (or pass), whose plate differs from the read.
+  const passText = () => [event.pass_flat, event.pass_visitor].filter(Boolean).join(' · ');
+  let rows;
+  if (event.vehicle_id !== null && event.vehicle_plate !== event.plate) rows = [['Possible match', `${event.vehicle_plate}, ${ownerText(event)}`]];
+  else if (event.pass_id !== null && event.pass_plate !== event.plate) rows = [['Possible match', `${event.pass_plate}, pass for ${passText()}`]];
+  else if (event.pass_id !== null) rows = [['Visitor pass', passText()]];
+  else rows = [['Owner', event.owner_name ? ownerText(event) : 'Not registered']];
   rows.push(
     ['Confidence', `${event.confidence}%`],
     ['Device', `${event.device_name} (${event.direction})`],
@@ -287,18 +290,21 @@ function renderLatest() {
     ? el('div', { className: 'snapshots' }, images)
     : el('p', { className: 'no-image' }, event.source_user_id !== null ? 'No image (manual entry)' : 'No image (the camera sent none)');
 
-  // An admin can register the plate straight from a read the gate did not know. Not for a
-  // low-confidence read of a plate that is registered already (review, but nothing to add).
-  const registered = event.vehicle_plate === event.plate;
-  const register = state.isAdmin && CAN_REGISTER.has(event.decision) && !registered
-    ? el('p', { className: 'latest-actions' }, el('button', {
-      type: 'button',
-      onclick: () => vehicleForm.open(null, { plate: event.plate }),
-    }, `Add vehicle ${formatPlate(event.plate)}`))
+  // From a read the gate did not know: any guard can make a visitor pass for it (opening the
+  // Passes page with the plate filled in), and an admin can register it. Not for a
+  // low-confidence read of a plate that is registered or on a pass already.
+  const known = event.vehicle_plate === event.plate || event.pass_plate === event.plate;
+  const actions = CAN_REGISTER.has(event.decision) && !known
+    ? el('p', { className: 'latest-actions' },
+      el('a', { className: 'button-link', href: `/passes.html?${new URLSearchParams({ new: '1', plate: event.plate })}` },
+        `Create pass for ${formatPlate(event.plate)}`),
+      state.isAdmin
+        ? el('button', { type: 'button', onclick: () => vehicleForm.open(null, { plate: event.plate }) }, `Add vehicle ${formatPlate(event.plate)}`)
+        : null)
     : null;
 
   // replaceChildren() would write a null as the text "null", so leave out what is not there.
-  view.latest.replaceChildren(...[banner, el('div', { className: 'latest-main' }, plateLink(event.plate, { large: true }), details), register, media]
+  view.latest.replaceChildren(...[banner, el('div', { className: 'latest-main' }, plateLink(event.plate, { large: true }), details), actions, media]
     .filter(Boolean));
   renderNotes(event);
 }

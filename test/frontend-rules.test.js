@@ -260,3 +260,20 @@ test('every plate in the feed, queue, History, Vehicles and Inside now links to 
     assert.match(read(file), /<form class="global-search" role="search"/, `${name(file)} needs the header plate search`);
   }
 });
+
+/* ---------- Visitor passes and the CSV import (Phase 15) ---------- */
+
+test('every page with the main nav links the Passes page', () => {
+  for (const file of pages.filter((f) => !f.endsWith('login.html'))) {
+    assert.match(read(file), /<li><a href="\/passes\.html">Passes<\/a><\/li>/, `${name(file)} needs the Passes link`);
+  }
+});
+
+test('the CSV import never needs dragging: a labelled file chooser, the drop zone as an extra, and a template', () => {
+  const html = read(join(PUBLIC, 'vehicles.html'));
+  assert.match(html, /<label for="import-file">[^<]+<\/label>\s*<input type="file" id="import-file"/);
+  assert.match(html, /class="drop-zone"/);
+  assert.match(html, /href="\/templates\/vehicles\.csv" download=/);
+  // The parser is plain code with no DOM, so Node unit-tests it (test/csv.test.js).
+  assert.equal(/document\.|window\./.test(read(join(PUBLIC, 'js', 'csv.js'))), false);
+});

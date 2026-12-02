@@ -11,6 +11,7 @@ import { csvRow, UTF8_BOM } from '../csv.js';
 import { nowSeconds, transaction } from '../db.js';
 import { attachNotes, EVENT_VIEW_SELECT, getEventView } from '../pipeline/event-view.js';
 import { createPresence } from '../pipeline/presence.js';
+import { createPasses } from '../passes.js';
 import { normalizePlate } from '../pipeline/normalize.js';
 import { badRequest, FieldError, text } from './fields.js';
 import { DAY_SECONDS, istDateTime, istDay, istDayStart, queryInt } from './query.js';
@@ -150,10 +151,12 @@ function exportFileName({ from, to }, time) {
  * @param {{ command: Function }} [deps.gate]      from createGate(), for guard decisions
  * @param {(type: string, data: object) => void} [deps.broadcast]  live updates to browsers
  * @param {ReturnType<typeof createPresence>} [deps.presence]   who is inside (an approve moves a car)
+ * @param {ReturnType<typeof createPasses>} [deps.passes]       visitor passes (an approve uses one)
  */
 export function createEventsRouter({
   db, audit, gate, broadcast = () => {}, now = nowSeconds, exportMaxRows = EXPORT_MAX_ROWS,
   presence = createPresence({ db }),
+  passes = createPasses({ db, broadcast, now }),
 }) {
   const router = express.Router();
   // Only an unresolved event that is waiting for a guard can be resolved. Putting both
@@ -221,6 +224,7 @@ export function createEventsRouter({
 
     // The decision and its audit row are stored together or not at all: an approval with no
     // audit entry (or the other way round) can never exist.
+    let usedPass = null;
     const resolved = transaction(db, () => {
       const at = now();
       if (resolveEvent.run(action, req.user.id, at, id, ...NEEDS_GUARD).changes === 0) return false;
@@ -229,12 +233,14 @@ export function createEventsRouter({
         details: { plate: event.plate, decision: event.decision, action },
       });
       // Approving opens the gate, so the car is now inside (IN) or gone (OUT). For a
-      // "possible misread", approving says "this is that registered car": use its plate.
+      // "possible misread", approving says "this is that registered car" (or that pass's
+      // car): use its plate. An entry on a visitor pass uses up one of its uses.
       if (action === 'approve') {
         presence.record({
-          eventId: id, plate: event.vehicle_plate ?? event.plate, vehicleId: event.vehicle_id,
-          direction: event.direction, at, deviceId: event.device_id,
+          eventId: id, plate: event.vehicle_plate ?? event.pass_plate ?? event.plate, vehicleId: event.vehicle_id,
+          passId: event.pass_id, direction: event.direction, at, deviceId: event.device_id,
         });
+        if (event.direction === 'IN' && event.pass_id && passes.use(event.pass_id)) usedPass = event.pass_id;
       }
       return true;
     });
@@ -250,6 +256,7 @@ export function createEventsRouter({
     // Then, like the pipeline: tell every browser, and drive the barrier.
     const view = getEventView(db, id);
     broadcast('event:resolved', view);
+    if (usedPass) passes.announce(usedPass);
     gate?.command({ eventId: id, deviceId: event.device_id, action: action === 'approve' ? 'open' : 'deny', trigger: 'guard', userId: req.user.id });
     res.json({ event: view });
   });

@@ -4,11 +4,14 @@
 //   POST   /api/vehicles       admin
 //   PUT    /api/vehicles/:id   admin; only the fields sent are changed
 //   DELETE /api/vehicles/:id   admin; past events keep their plate text, their link is cleared
+//   GET    /api/vehicles/plates  admin; every registered plate (the CSV import's duplicate check)
+//   POST   /api/vehicles/import  admin; { rows: [...] } from a CSV file, at most 2000, each
+//                                checked again here and the good ones added in one transaction
 // Bad input gets 400 { error, field }, so the form can show the message next to that field.
 import express from 'express';
 import { requireLogin, requireRole } from '../auth.js';
 import { AUDIT } from '../audit.js';
-import { nowSeconds } from '../db.js';
+import { nowSeconds, transaction } from '../db.js';
 import { isRegistryPlate, normalizePlate } from '../pipeline/normalize.js';
 import { badRequest, changesBetween, FieldError, oneOf, requireObject, text } from './fields.js';
 import { DAY_SECONDS, istDayStart, queryInt } from './query.js';
@@ -18,6 +21,7 @@ export const STATUSES = ['allowed', 'blocked'];
 const LIST_LIMIT = 500;   // a society's registry is a few hundred vehicles; search narrows it
 const SEARCH_MAX_LENGTH = 64;
 const SQLITE_CONSTRAINT_UNIQUE = 2067;
+export const IMPORT_MAX_ROWS = 2000;
 
 const COLUMNS = 'id, plate, owner_name, flat, phone, category, status, valid_from, valid_until, notes, created_at';
 
@@ -98,6 +102,57 @@ const escapeLike = (textValue) => textValue.replace(/[\\%_]/g, (c) => `\\${c}`);
  */
 export function createVehiclesRouter({ db, audit, now = nowSeconds }) {
   const router = express.Router();
+
+  // These two come before the 10 kB body limit below: an import of 2000 rows is far bigger.
+  const allPlates = db.prepare('SELECT plate FROM vehicles ORDER BY plate');
+  router.get('/plates', requireLogin, requireRole('admin'), (req, res) => {
+    res.json({ plates: allPlates.all().map((row) => row.plate) });
+  });
+
+  router.post('/import', requireLogin, requireRole('admin'), express.json({ limit: '1mb' }), (req, res) => {
+    const rows = req.body?.rows;
+    if (!Array.isArray(rows) || rows.length === 0) return res.status(400).json({ error: 'send { rows: [...] } with at least one row' });
+    if (rows.length > IMPORT_MAX_ROWS) return res.status(400).json({ error: `at most ${IMPORT_MAX_ROWS} rows in one import` });
+
+    // The browser has checked these already; the server never trusts that and checks each
+    // row again, with the same readers as the Add vehicle form, plus duplicates.
+    const registered = new Set(allPlates.all().map((row) => row.plate));
+    const seen = new Set();
+    const results = [];
+    const good = [];
+    for (const [index, body] of rows.entries()) {
+      const line = Number.isSafeInteger(body?.line) ? body.line : index + 1; // the CSV line, for the report
+      try {
+        const row = readVehicle(body);
+        if (registered.has(row.plate)) throw new FieldError('plate', `${row.plate} is already registered`);
+        if (seen.has(row.plate)) throw new FieldError('plate', `${row.plate} appears more than once in this file`);
+        seen.add(row.plate);
+        const result = { line, plate: row.plate, status: 'added' };
+        results.push(result);
+        good.push({ row, result });
+      } catch (err) {
+        if (!(err instanceof FieldError)) throw err;
+        const plate = typeof body?.plate === 'string' ? normalizePlate(body.plate) || null : null;
+        results.push({ line, plate, status: 'skipped', field: err.field, reason: err.message });
+      }
+    }
+    // All or nothing: a failure half-way (a full disk) leaves the registry as it was.
+    transaction(db, () => {
+      const at = now();
+      for (const { row, result } of good) result.id = Number(sql.insert.run(...values(row), at).lastInsertRowid);
+    });
+    const added = good.length;
+    const skipped = results.length - added;
+    // The browser sends only the rows it found valid; file_rows (if given) is how many the
+    // file had, so the audit row also counts the ones the preview turned away.
+    const fileRows = Number.isSafeInteger(req.body.file_rows) && req.body.file_rows >= rows.length ? req.body.file_rows : rows.length;
+    audit.write({
+      userId: req.user.id, action: AUDIT.VEHICLE_IMPORT, entity: 'vehicle',
+      details: { file_rows: fileRows, rows: rows.length, added, skipped: fileRows - added },
+    });
+    res.json({ added, skipped, results });
+  });
+
   router.use(express.json({ limit: '10kb' }));
 
   const sql = {
