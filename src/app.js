@@ -19,6 +19,7 @@ import { createPresence } from './pipeline/presence.js';
 import { createStatsRouter } from './routes/stats.js';
 import { createSettingsRouter } from './routes/settings.js';
 import { createPassesRouter } from './routes/passes.js';
+import { createReportsRouter } from './routes/reports.js';
 import { createPasses } from './passes.js';
 import { createUsersRouter } from './routes/users.js';
 import { createVehiclesRouter } from './routes/vehicles.js';
@@ -93,6 +94,7 @@ export function createApp({
   app.use('/api/events', createEventsRouter({ db, audit, gate, broadcast, now, exportMaxRows, presence, passes }));
   app.use('/api/passes', createPassesRouter({ passes, audit }));
   app.use('/api/stats', createStatsRouter({ db, now, settings }));
+  app.use('/api/reports', createReportsRouter({ db, now, settings }));
   app.use('/api/lookup', createLookupRouter({ db, now }));
   app.use('/api', createPresenceRouter({ db, alerts, audit, now, settings }));
   app.use('/api', createProfileRouter({ db, now }));

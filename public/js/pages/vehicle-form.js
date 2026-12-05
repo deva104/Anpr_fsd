@@ -82,8 +82,9 @@ function buildDialog() {
 
 /**
  * @param {{ onSaved: (vehicle: object, { isNew: boolean }) => void }} options
- * @returns {{ open: (vehicle?: object|null, prefill?: { plate?: string }) => void }}
- *          open() adds, open(vehicle) edits, open(null, { plate }) adds with the plate filled in
+ * @returns {{ open: (vehicle?: object|null, prefill?: { plate?: string, owner_name?: string,
+ *            category?: string, status?: string, notes?: string }) => void }}
+ *          open() adds, open(vehicle) edits, open(null, { plate, ... }) adds with fields filled in
  */
 export function createVehicleForm({ onSaved }) {
   const dialog = buildDialog();
@@ -170,7 +171,13 @@ export function createVehicleForm({ onSaved }) {
     open(vehicle = null, prefill = {}) {
       editing = vehicle;
       form.reset();
-      if (!vehicle && prefill.plate) form.elements.plate.value = prefill.plate;
+      // A new vehicle may start filled in: a plate from a read, or (Reports' "Block") a plate
+      // with status, category, owner and a note ready to save.
+      if (!vehicle) {
+        for (const name of ['plate', 'owner_name', 'category', 'status', 'notes']) {
+          if (prefill[name]) form.elements[name].value = prefill[name];
+        }
+      }
       errors = {};
       showErrors(form, errors, { focus: false });
       title.textContent = vehicle ? `Edit ${formatPlate(vehicle.plate)}` : 'Add vehicle';

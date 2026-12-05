@@ -16,6 +16,43 @@ export function setSiteName(name) {
   if (brand && typeof name === 'string' && name.trim()) brand.textContent = name;
 }
 
+/* ---------- Print header (every page) ---------- */
+
+// A printed page has no screen header (print CSS hides it), so it gets its own: the site
+// name, the page, what it shows (a report's range, History's filters) and when it was
+// printed. Shown only in print; filled in again just before each print.
+const printTime = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+let printContext = '';
+
+function printHeader() {
+  let header = document.querySelector('.print-header');
+  if (!header) {
+    header = el('div', { className: 'print-header', 'aria-hidden': 'true' },
+      el('p', { className: 'print-title' }), el('p', { className: 'print-context' }), el('p', { className: 'print-time' }));
+    document.querySelector('main')?.before(header);
+  }
+  return header;
+}
+
+function fillPrintHeader() {
+  const header = printHeader();
+  const site = document.querySelector('.site-header .brand')?.textContent.trim() || 'Gate Console';
+  const page = document.querySelector('main h1')?.textContent.trim() || document.title.replace(/ · .*$/, '');
+  header.querySelector('.print-title').textContent = `${site} · ${page}`;
+  header.querySelector('.print-context').textContent = printContext;
+  header.querySelector('.print-time').textContent = `Printed ${printTime.format(new Date())} (India time)`;
+}
+
+/** What the printed page shows, e.g. "Range: 1 Dec 2026 to 7 Dec 2026". */
+export function setPrintContext(text) {
+  printContext = text;
+  fillPrintHeader();
+}
+
+window.addEventListener('beforeprint', fillPrintHeader);
+
 /**
  * Keep --header-height equal to the sticky header's height. The stylesheet uses it for
  * scroll-padding-top, so an element that gets focus never ends up hidden under the header

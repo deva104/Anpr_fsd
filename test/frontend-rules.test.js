@@ -277,3 +277,24 @@ test('the CSV import never needs dragging: a labelled file chooser, the drop zon
   // The parser is plain code with no DOM, so Node unit-tests it (test/csv.test.js).
   assert.equal(/document\.|window\./.test(read(join(PUBLIC, 'js', 'csv.js'))), false);
 });
+
+/* ---------- Reports and print (Phase 16) ---------- */
+
+test('every page with the main nav links the Reports page', () => {
+  for (const file of pages.filter((f) => !f.endsWith('login.html'))) {
+    assert.match(read(file), /<li><a href="\/reports\.html">Reports<\/a><\/li>/, `${name(file)} needs the Reports link`);
+  }
+});
+
+test('print styles: A4 portrait, no nav or buttons, tables in full with borders, rows kept whole', () => {
+  const css = read(join(PUBLIC, 'css', 'style.css'));
+  const print = /@media print \{([\s\S]*)\}\s*$/.exec(css)?.[1] ?? '';
+  assert.match(print, /@page \{ size: A4 portrait;/);
+  assert.match(print, /\.site-header[^{]*button[^{]*\{ display: none !important; \}/);
+  assert.match(print, /\.table-wrap \{ overflow: visible !important; max-height: none !important;/);
+  assert.match(print, /th, td \{ border: 1px solid #000 !important;/);
+  assert.match(print, /tr, \.stat, \.report-card[^{]*\{ break-inside: avoid; \}/);
+  assert.match(print, /\.print-header \{ display: block;/);
+  // The print header is made for every page by nav.js, filled in just before printing.
+  assert.match(read(join(PUBLIC, 'js', 'nav.js')), /addEventListener\('beforeprint', fillPrintHeader\)/);
+});

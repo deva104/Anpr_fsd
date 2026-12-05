@@ -3,7 +3,7 @@
 // object builds both the page address and the API request, and a filtered view can be
 // bookmarked or shared. Admins can download the same filtered list as a CSV file for Excel.
 import { api, goToLogin } from '../api.js';
-import { initNav } from '../nav.js';
+import { initNav, setPrintContext } from '../nav.js';
 import { badge, debounce, el, formatTime, plateLink, setBusy, showErrors, timeEl, toast } from '../ui.js';
 
 const FILTERS = ['plate', 'decision', 'device', 'from', 'to', 'pending'];
@@ -181,6 +181,19 @@ function eventRow(event) {
     el('td', { className: 'col-image' }, imageCell(event)));
 }
 
+/** The filters in words, for the printed page's header: "Decision: review · From 2026-12-01". */
+function filtersText() {
+  const { elements } = view.form;
+  const parts = [];
+  if (current.plate) parts.push(`Plate: ${current.plate}`);
+  if (current.decision) parts.push(`Decision: ${current.decision}`);
+  if (current.device) parts.push(`Device: ${elements.device.selectedOptions[0]?.textContent ?? current.device}`);
+  if (current.from) parts.push(`From ${current.from}`);
+  if (current.to) parts.push(`To ${current.to}`);
+  if (current.pending === '1') parts.push('Only awaiting review');
+  return parts.length ? parts.join(' · ') : 'All events';
+}
+
 function render({ items, page, size, total }) {
   view.body.replaceChildren(...items.map(eventRow));
   view.empty.hidden = items.length > 0;
@@ -189,6 +202,7 @@ function render({ items, page, size, total }) {
   view.summary.textContent = total === 0
     ? ''
     : `Showing ${first}-${first + items.length - 1} of ${total} ${filtered ? 'matching ' : ''}events.`;
+  setPrintContext(`${filtersText()}. ${view.summary.textContent} Page ${page} of ${lastPage}.`);
 
   view.pager.hidden = total === 0;
   view.pageInfo.textContent = `Page ${page} of ${lastPage}`;

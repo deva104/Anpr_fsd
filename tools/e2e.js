@@ -335,7 +335,7 @@ async function main() {
     });
 
     await step('every page is served', async () => {
-      for (const page of ['/', '/login.html', '/vehicles.html', '/devices.html', '/history.html', '/audit.html', '/vehicle.html', '/users.html', '/account.html', '/settings.html', '/passes.html', '/templates/vehicles.csv', '/css/style.css', '/js/pages/live.js']) {
+      for (const page of ['/', '/login.html', '/vehicles.html', '/devices.html', '/history.html', '/audit.html', '/vehicle.html', '/users.html', '/account.html', '/settings.html', '/passes.html', '/reports.html', '/templates/vehicles.csv', '/css/style.css', '/js/pages/live.js']) {
         const reply = await fetch(`${base}${page}`);
         check(reply.status === 200, `${page} gave ${reply.status}`);
       }

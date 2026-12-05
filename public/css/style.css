@@ -917,3 +917,116 @@ kbd {
 .choice-row .field-error { flex-basis: 100%; }
 .pass-who, .pass-custom { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 8px; }
 .pass-custom[hidden] { display: none; }
+
+/* =====================================================================
+   Page: reports.html (Phase 16)
+   ===================================================================== */
+.report-head, .report-section, .report-grid { margin-bottom: var(--gap); }
+.report-head .panel-head { margin-bottom: 6px; }
+.range-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; }
+.range-custom { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.range-custom[hidden] { display: none; }
+#range-status, #shift-status { margin: 6px 0 0; min-height: 1.4em; }
+.report-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
+  gap: 8px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+/* Report cards are figures, not links: no hover. */
+.report-card { cursor: default; }
+.report-card:hover { border-color: var(--border); }
+.report-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: var(--gap); }
+.report-grid > .report-section { margin-bottom: 0; }
+.heatmap { height: 230px; }
+.heatmap-table th, .heatmap-table td { padding: 2px 4px; }
+.heatmap-table { max-width: none; }
+.frequent-table td, .health-table td, .health-table th { white-space: nowrap; }
+.frequent-table td.col-actions { width: 1%; }
+.device-warnings { margin: 6px 0; padding-left: 18px; }
+.device-warnings li { color: var(--expired); }
+.health-table tr[data-warn="true"] th { color: var(--expired); }
+.shift-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.shift-summary h3 { margin: 12px 0 4px; font-size: 1rem; }
+.shift-counts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); gap: 8px 16px; margin: 10px 0 0; }
+.shift-counts dt { color: var(--muted); font-size: 0.85rem; }
+.shift-counts dd { margin: 0; font-weight: 600; }
+.shift-summary td.col-note { white-space: normal; min-width: 200px; }
+
+/* =====================================================================
+   Print (Phase 16): every page; tuned for Reports and History.
+   Black on white, no navigation or buttons, real table borders, tables in full (not as
+   scroll areas), and rows and cards never split across pages. A4 portrait.
+   ===================================================================== */
+.print-header { display: none; }
+
+@media print {
+  @page { size: A4 portrait; margin: 12mm; }
+
+  html, body { background: #fff !important; color: #000 !important; }
+  /* Black on white everywhere: browsers drop backgrounds when printing, which would leave
+     white text (the plate's IND strip, a badge) on white. Charts are canvases and keep theirs. */
+  *, *::before, *::after { color: #000 !important; background: transparent !important; }
+  body { font-size: 10pt; }
+  main { padding: 0; max-width: none; }
+
+  /* What only makes sense on a screen. */
+  .skip-link, .site-header, .site-footer, .toasts, .offline-banner, .global-results,
+  button, form, dialog, .pager, .row-actions, .col-actions, details > summary,
+  #lanes, .conn, .alerts-strip, #simulator, #lookup { display: none !important; }
+  /* Chart tables are there for screen readers; on paper the chart is printed. */
+  details:not([open]) { display: none !important; }
+
+  /* The page's own header on paper: site, page, range, when printed. */
+  .print-header { display: block; margin: 0 0 8mm; padding-bottom: 3mm; border-bottom: 1px solid #000; }
+  .print-header p { margin: 0; }
+  .print-title { font-size: 14pt; font-weight: 700; }
+  .print-context, .print-time { font-size: 9.5pt; }
+
+  .panel { border: 1px solid #000; background: #fff; padding: 3mm; margin: 0 0 4mm; }
+  h1 { font-size: 13pt; }
+  h2 { font-size: 11.5pt; }
+  a { color: #000; text-decoration: none; }
+  .muted, .stat-note, .hint, .stat-label { color: #333 !important; }
+
+  /* Tables print in full with real borders; the header row repeats on every page. */
+  .table-wrap { overflow: visible !important; max-height: none !important; border: 0; }
+  table { width: 100%; border-collapse: collapse; }
+  thead { display: table-header-group; }
+  th, td { border: 1px solid #000 !important; background: #fff !important; color: #000 !important; white-space: normal !important; }
+  thead th { position: static; }
+  tr, .stat, .report-card, .alert-item, li, dl { break-inside: avoid; }
+  h2, h3 { break-after: avoid; }
+
+  /* Colour says nothing on a black-and-white printer: badges and banners keep their words. */
+  .badge, .banner { background: #fff !important; color: #000 !important; border: 1px solid #000 !important; }
+  .stat-value { color: #000 !important; }
+  .plate { border-color: #000; }
+  canvas { max-width: 100%; }
+
+  /* Layouts: one column on A4, two for the report cards. */
+  .live-grid, .report-grid, .account-grid, .settings-fields { display: block; }
+  .report-grid > .report-section { margin-bottom: 4mm; }
+  .report-cards { grid-template-columns: repeat(3, 1fr); }
+  .stats { grid-template-columns: repeat(3, 1fr); }
+
+  /* Plates on paper: the plate text in a thin box, without the IND strip, so a row fits. */
+  .plate { font-size: 9pt; padding: 0 3px; border-width: 1px; min-height: 0; }
+  .plate-ind { display: none; }
+  .plate-large { font-size: 12pt; }
+
+  /* History: every column but the photo, small and wrapped to fit the A4 width. */
+  .history-table td.col-image, .history-table th.col-image { display: none; }
+  .history-table, .timeline-table, .frequent-table, .audit-table { font-size: 8.5pt; }
+  .history-table th, .history-table td { padding: 2px 3px; }
+  .history-table td { overflow-wrap: anywhere; } /* long words in cells, never in the headings */
+  .history-table td.col-reason, .history-table td.col-notes, .timeline-table td.col-reason,
+  .audit-table td.col-details { min-width: 0 !important; }
+
+  /* Reports' "Print shift summary": the summary alone. */
+  body.print-shift-only main > :not(#shift) { display: none !important; }
+  body.print-shift-only #shift { border: 0; padding: 0; }
+  body.print-shift-only #shift > .muted { display: none; }
+}

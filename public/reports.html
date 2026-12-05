@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reports · Gate Console</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/pages/reports.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <a class="brand" href="/">Gate Console</a>
+    <nav aria-label="Main">
+      <ul>
+        <li><a href="/">Live Gate</a></li>
+        <li><a href="/vehicles.html">Vehicles</a></li>
+        <li><a href="/passes.html">Passes</a></li>
+        <li><a href="/devices.html">Devices</a></li>
+        <li><a href="/history.html">History</a></li>
+        <li><a href="/reports.html">Reports</a></li>
+        <li><a href="/users.html" data-admin-only>Users</a></li>
+        <li><a href="/settings.html" data-admin-only>Settings</a></li>
+        <li><a href="/audit.html" data-admin-only>Audit log</a></li>
+      </ul>
+    </nav>
+    <form class="global-search" role="search" aria-label="Find a plate" action="/vehicle.html" novalidate autocomplete="off">
+      <label for="global-q" class="visually-hidden">Find a plate</label>
+      <input id="global-q" name="plate" type="search" maxlength="20" spellcheck="false" autocapitalize="characters"
+             placeholder="Find a plate" aria-describedby="global-q-error">
+      <button type="submit">Find</button>
+      <span class="field-error" id="global-q-error"></span>
+    </form>
+    <div class="user-box">
+      <a href="/account.html" data-user>Account</a>
+      <button type="button" data-logout>Log out</button>
+    </div>
+    <div class="global-results" id="global-results" aria-live="polite"></div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section class="panel report-head" aria-labelledby="reports-title">
+      <div class="panel-head">
+        <h1 id="reports-title">Reports</h1>
+        <button type="button" id="print-report">Print report</button>
+      </div>
+      <form id="range-form" class="range-form" novalidate autocomplete="off">
+        <fieldset class="choice-row">
+          <legend>Range (India time)</legend>
+          <label for="r-today" class="check"><input type="radio" id="r-today" name="preset" value="today" checked> Today</label>
+          <label for="r-7d" class="check"><input type="radio" id="r-7d" name="preset" value="7d"> Last 7 days</label>
+          <label for="r-month" class="check"><input type="radio" id="r-month" name="preset" value="month"> This month</label>
+          <label for="r-custom" class="check"><input type="radio" id="r-custom" name="preset" value="custom"> Custom</label>
+        </fieldset>
+        <div class="range-custom" id="range-custom" hidden>
+          <div class="field">
+            <label for="r-from">From</label>
+            <input type="date" id="r-from" name="from" aria-describedby="r-from-error">
+            <span class="field-error" id="r-from-error"></span>
+          </div>
+          <div class="field">
+            <label for="r-to">To (whole day)</label>
+            <input type="date" id="r-to" name="to" aria-describedby="r-to-error">
+            <span class="field-error" id="r-to-error"></span>
+          </div>
+          <button type="submit" class="primary">Show</button>
+        </div>
+      </form>
+      <p class="small" id="range-status" role="status"></p>
+    </section>
+
+    <section class="panel report-section" aria-labelledby="cards-title">
+      <h2 id="cards-title">At a glance</h2>
+      <ul class="report-cards" id="cards" aria-busy="true"></ul>
+    </section>
+
+    <div class="report-grid">
+      <section class="panel report-section" aria-labelledby="heatmap-title">
+        <div class="panel-head">
+          <h2 id="heatmap-title">Reads by day and hour</h2>
+          <span class="muted small">Darker = more reads</span>
+        </div>
+        <canvas id="heatmap" class="chart heatmap" role="img" aria-label="Reads by day of week and hour: loading"></canvas>
+        <p class="muted small chart-summary" id="heatmap-summary"></p>
+        <details class="chart-table">
+          <summary>Show as table</summary>
+          <div class="table-wrap">
+            <table id="heatmap-table" class="heatmap-table" aria-busy="true">
+              <caption>Reads by day of week (rows) and hour (columns), India time</caption>
+              <thead><tr id="heatmap-head"><th scope="col">Day</th></tr></thead>
+              <tbody id="heatmap-body"></tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+
+      <section class="panel report-section" aria-labelledby="daily-title">
+        <h2 id="daily-title">Reads per day</h2>
+        <canvas id="daily-chart" class="chart" role="img" aria-label="Reads per day: loading"></canvas>
+        <p class="muted small chart-summary" id="daily-summary"></p>
+        <details class="chart-table">
+          <summary>Show as table</summary>
+          <div class="table-wrap">
+            <table id="daily-table" aria-busy="true">
+              <caption>Reads per day</caption>
+              <thead><tr><th scope="col">Day</th><th scope="col" class="num">Reads</th></tr></thead>
+              <tbody id="daily-body"></tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+    </div>
+
+    <section class="panel report-section" aria-labelledby="frequent-title">
+      <div class="panel-head">
+        <h2 id="frequent-title">Frequent unregistered plates</h2>
+        <span class="muted small">3 or more reads in the range, not in the registry</span>
+      </div>
+      <div class="table-wrap">
+        <table id="frequent-table" class="frequent-table" aria-busy="true">
+          <caption class="visually-hidden">Unregistered plates read 3 or more times, most reads first</caption>
+          <thead>
+            <tr>
+              <th scope="col">Plate</th>
+              <th scope="col" class="num">Reads</th>
+              <th scope="col">First seen</th>
+              <th scope="col">Last seen</th>
+              <th scope="col">Pass</th>
+              <th scope="col" class="col-actions"><span class="visually-hidden">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody id="frequent-body"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="frequent-empty" hidden>No unregistered plate was read 3 or more times in this range.</p>
+    </section>
+
+    <section class="panel report-section" aria-labelledby="devices-title">
+      <h2 id="devices-title">Device health</h2>
+      <ul class="device-warnings" id="device-warnings"></ul>
+      <div class="table-wrap">
+        <table id="health-table" class="health-table" aria-busy="true">
+          <caption class="visually-hidden">Reads and read quality of each device in the range</caption>
+          <thead>
+            <tr>
+              <th scope="col">Device</th>
+              <th scope="col">Input</th>
+              <th scope="col" class="num">Reads</th>
+              <th scope="col" class="num">Average confidence</th>
+              <th scope="col" class="num">Low-confidence reads</th>
+              <th scope="col">Last seen</th>
+            </tr>
+          </thead>
+          <tbody id="health-body"></tbody>
+        </table>
+      </div>
+      <p class="muted small" id="health-note"></p>
+    </section>
+
+    <section class="panel report-section shift-summary" id="shift" aria-labelledby="shift-title">
+      <div class="panel-head">
+        <h2 id="shift-title">Shift summary</h2>
+        <button type="button" id="print-shift">Print shift summary</button>
+      </div>
+      <p class="muted small">For the guard handover: what happened in one shift.</p>
+      <form id="shift-form" class="shift-form" novalidate autocomplete="off">
+        <div class="field">
+          <label for="s-date">Date the shift started</label>
+          <input type="date" id="s-date" name="date" required aria-describedby="s-date-error">
+          <span class="field-error" id="s-date-error"></span>
+        </div>
+        <div class="field">
+          <label for="s-shift">Shift</label>
+          <select id="s-shift" name="shift">
+            <option value="06-14">06:00-14:00</option>
+            <option value="14-22">14:00-22:00</option>
+            <option value="22-06">22:00-06:00 (to the next morning)</option>
+          </select>
+        </div>
+        <button type="submit" class="primary">Show</button>
+      </form>
+      <p class="small" id="shift-status" role="status"></p>
+
+      <div id="shift-body" hidden>
+        <dl class="shift-counts" id="shift-counts"></dl>
+
+        <h3>Guard decisions</h3>
+        <div class="table-wrap">
+          <table id="shift-decisions" aria-busy="false">
+            <caption class="visually-hidden">Reads each guard approved or denied in the shift</caption>
+            <thead><tr><th scope="col">Guard</th><th scope="col" class="num">Approved</th><th scope="col" class="num">Denied</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="empty" id="shift-decisions-empty" hidden>No guard decisions in this shift.</p>
+
+        <h3>Manual gate opens</h3>
+        <div class="table-wrap">
+          <table id="shift-opens" aria-busy="false">
+            <caption class="visually-hidden">Gates opened by hand in the shift, with the reason</caption>
+            <thead><tr><th scope="col">Time</th><th scope="col">Lane</th><th scope="col">Reason</th><th scope="col">By</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="empty" id="shift-opens-empty" hidden>No gate was opened by hand in this shift.</p>
+
+        <h3>Notes</h3>
+        <div class="table-wrap">
+          <table id="shift-notes" aria-busy="false">
+            <caption class="visually-hidden">Notes guards added to reads in the shift</caption>
+            <thead><tr><th scope="col">Time</th><th scope="col">Plate</th><th scope="col">Note</th><th scope="col">By</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="empty" id="shift-notes-empty" hidden>No notes in this shift.</p>
+
+        <h3>Alerts</h3>
+        <div class="table-wrap">
+          <table id="shift-alerts" aria-busy="false">
+            <caption class="visually-hidden">Alerts raised in the shift and who acknowledged them</caption>
+            <thead><tr><th scope="col">Time</th><th scope="col">Alert</th><th scope="col">Acknowledged</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="empty" id="shift-alerts-empty" hidden>No alerts in this shift.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>Gate Console</p>
+    <ul aria-label="About">
+      <!-- The privacy notice arrives in Phase 17; hidden until then. -->
+      <li hidden><a href="/privacy.html">Privacy notice</a></li>
+      <li><a href="/#shortcuts">Keyboard shortcuts</a></li>
+    </ul>
+  </footer>
+</body>
+</html>

@@ -275,6 +275,8 @@ passes(id PK, plate NOT NULL, visitor_name, host_flat NOT NULL,                 
 | GET | /api/devices/:id/setup | admin |
 | GET | /api/adapters (type + label of registered adapters) | admin |
 | GET | /api/stats/today | logged in |
+| GET | /api/reports?from=&to= (India-time days, both included, at most 366; cards, heatmap, daily, frequent unregistered, device health) | logged in |
+| GET | /api/reports/shift?date=&shift=06-14\|14-22\|22-06 (current shift by default) | logged in |
 | GET | /api/gate/state | logged in |
 | POST | /api/gate/:deviceId/open `{reason, note}` (reason required; note for "other") | logged in |
 | GET | /api/gate/log?limit= | logged in |
@@ -369,6 +371,17 @@ per-browser Live Gate preferences in localStorage: `gate.alarmMuted`, `gate.shor
     Tomorrow 09:00-21:00 / Custom in India time, type radios, plate checked as typed, Allow
     once); Active, Upcoming and Ended lists with Cancel and "Copy message". Live Gate (latest
     panel) and an unregistered plate's profile link to `passes.html?new=1&plate=...`.
+11. **reports.html** (everyone, read only, Phase 16): range presets (Today, Last 7 days, This
+    month, Custom; in the URL); cards (reads and unique plates, share decided by the gate with
+    no guard, median guard wait, median visitor stay, overstays, manual opens); day x hour
+    heatmap (`heatmap.js`, canvas, one hue in four steps, legend, table alternative); reads per
+    day (`chart.js`); frequent unregistered plates (3+ reads: Register and Block (admin) open the
+    vehicle form filled in, Create pass); device health (low-confidence share, a "check angle or
+    lens" note over 15% with 5+ reads, cameras only); shift summary for the handover.
+12. **Print** (`@media print` in style.css, every page): A4 portrait, no nav/forms/buttons,
+    black on white, bordered tables in full, rows and cards unbroken, and a print header from
+    `nav.js` (site, page, range or filters, time printed). Reports' "Print shift summary"
+    prints that section alone.
 
 ### Gate simulator (on index.html)
 - Preset buttons generated from `public/js/scenarios.js`:
@@ -410,17 +423,17 @@ limits on login and ingest; WebSocket auth; JSON error messages never leak stack
 gate-console/
   CLAUDE.md  README.md  package.json  .env.example  .gitignore
   src/
-    server.js  config.js  db.js  auth.js  ws.js  audit.js  ratelimit.js  settings.js  passwords.js  passes.js
+    server.js  config.js  db.js  auth.js  ws.js  audit.js  ratelimit.js  settings.js  passwords.js  passes.js  reports.js
     pipeline/  ingest.js  normalize.js  decide.js  gate.js  errors.js
     adapters/  index.js  manual.js  generic-http.js  tsinglink.js  _template.js
-    routes/    auth.js  events.js  vehicles.js  devices.js  stats.js  audit.js  users.js  settings.js  passes.js
+    routes/    auth.js  events.js  vehicles.js  devices.js  stats.js  audit.js  users.js  settings.js  passes.js  reports.js
   public/
     login.html  index.html  vehicles.html  devices.html  history.html  audit.html
-    users.html  account.html  settings.html  passes.html  templates/vehicles.csv
+    users.html  account.html  settings.html  passes.html  reports.html  templates/vehicles.csv
     css/style.css
-    js/ api.js  ws.js  ui.js  nav.js  scenarios.js  prefs.js  passwords.js  csv.js  vehicle-rules.js
+    js/ api.js  ws.js  ui.js  nav.js  scenarios.js  prefs.js  passwords.js  csv.js  vehicle-rules.js  chart.js  heatmap.js
     js/pages/ login.js  live.js  vehicles.js  devices.js  history.js  audit.js
-              users.js  account.js  settings.js  passes.js  vehicle-import.js
+              users.js  account.js  settings.js  passes.js  vehicle-import.js  reports.js
   tools/  seed.js  fake-camera.js  e2e.js
   test/   normalize.test.js  decide.test.js  generic-http.test.js  pipeline.test.js
   data/   (gitignored) gate.db  snapshots/
