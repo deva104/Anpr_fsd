@@ -9,8 +9,9 @@ import { hashDeviceToken, userFromRequest } from '../auth.js';
 import { DeviceAuthError, PipelineError } from '../pipeline/errors.js';
 import manual from './manual.js';
 import genericHttp from './generic-http.js';
+import tsinglink from './tsinglink.js';
 
-const ADAPTERS = [manual, genericHttp];
+const ADAPTERS = [manual, genericHttp, tsinglink];
 
 const REQUIRED_FUNCTIONS = ['authenticate', 'parse', 'respond', 'setupInstructions'];
 
@@ -62,10 +63,12 @@ export function listAdapters() {
 }
 
 /**
- * The URL a camera of this type posts to: the adapter's first route with a :token
- * placeholder, filled in. null for adapters without one (manual entry).
+ * The URL a camera of this type posts to: the adapter's own cameraUrl() if it has one (a
+ * camera with a separate token box), else its first route with a :token placeholder, filled
+ * in. null for adapters without one (manual entry).
  */
 export function ingestUrl(adapter, baseUrl, token) {
+  if (typeof adapter.cameraUrl === 'function') return adapter.cameraUrl(baseUrl, token);
   const route = adapter.routes.find(({ path }) => path.includes(':token'));
   return route ? `${baseUrl}${route.path.replace(':token', token)}` : null;
 }
@@ -146,7 +149,7 @@ export function mountAdapters(app, {
       // Body errors (too large, bad JSON, bad multipart) land here, still in the adapter's reply format.
       const bodyError = (err, req, res, next) => {
         if (res.headersSent) return next(err);
-        adapter.respond(res, describeFailure(err, { duringBodyRead: true }));
+        adapter.respond(res, describeFailure(err, { duringBodyRead: true, fileFields: fileFieldsOf(route) }));
       };
 
       app[route.method](route.path, ...bodyReaders(route, maxBytes), handle, bodyError);
@@ -154,15 +157,25 @@ export function mountAdapters(app, {
   }
 }
 
+// The multipart file fields a route accepts. upload: true means generic-http's two; a route
+// may name its own, e.g. { fileFields: [{ name: 'image', maxCount: 4 }] } for a camera that
+// sends every snapshot under the same field name.
+const DEFAULT_FILE_FIELDS = [{ name: 'image', maxCount: 1 }, { name: 'plateImage', maxCount: 1 }];
+const fileFieldsOf = (route) => route.upload?.fileFields ?? DEFAULT_FILE_FIELDS;
+
 function bodyReaders(route, maxBytes) {
   const readers = [rejectOversizedBody(maxBytes), express.json({ limit: maxBytes })];
   if (route.upload) {
+    const fileFields = fileFieldsOf(route);
     readers.push(
       express.urlencoded({ extended: false, limit: maxBytes, parameterLimit: 50 }),
       multer({
         storage: multer.memoryStorage(), // images go to the pipeline as buffers; it picks the file names
-        limits: { fileSize: maxBytes, fieldSize: maxBytes, files: 2, fields: 30 },
-      }).fields([{ name: 'image', maxCount: 1 }, { name: 'plateImage', maxCount: 1 }]),
+        limits: {
+          fileSize: maxBytes, fieldSize: maxBytes, fields: 30,
+          files: fileFields.reduce((sum, field) => sum + field.maxCount, 0),
+        },
+      }).fields(fileFields),
     );
   }
   return readers;
@@ -182,15 +195,16 @@ function rejectOversizedBody(maxBytes) {
 }
 
 /** Turn any error into the { httpStatus, error } outcome adapters reply with. */
-function describeFailure(err, { duringBodyRead = false } = {}) {
+function describeFailure(err, { duringBodyRead = false, fileFields = DEFAULT_FILE_FIELDS } = {}) {
   if (err instanceof PipelineError) return { httpStatus: err.status, error: err.message };
   if (err.status === 413 || err.code === 'LIMIT_FILE_SIZE' || err.code === 'LIMIT_FIELD_VALUE') {
     return { httpStatus: 413, error: 'body too large' };
   }
   if (err.type === 'entity.parse.failed') return { httpStatus: 400, error: 'invalid JSON' };
   if (err instanceof multer.MulterError) {
+    const names = fileFields.map(({ name }) => `"${name}"`).join(' or ');
     const error = err.code === 'LIMIT_UNEXPECTED_FILE'
-      ? `unexpected file field "${err.field}" (use "image" or "plateImage")`
+      ? `unexpected file field "${err.field}" (use ${names}, as many as the route allows)`
       : err.message;
     return { httpStatus: 400, error };
   }

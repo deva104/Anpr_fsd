@@ -95,7 +95,11 @@ export default {
 `src/adapters/index.js` imports every adapter, registers it in a Map by `type`, and mounts its
 routes. Each route handler: authenticate -> parse -> `ingest()` for each event -> respond.
 Adding a camera type = adding one file + one import line. `_template.js` is a documented
-starting point for future cameras (not registered).
+starting point for future cameras (not registered). Optional: a route's `upload` may be
+`{ fileFields: [{ name, maxCount }] }` for other multipart file fields, and `cameraUrl(baseUrl,
+token)` sets the URL the Devices page shows. `tsinglink.js` reads the Tsinglink TSC620's iCVS
+UploadByHttp push (header `accesstoken`, URL-encoded `ievent` XML, `image` parts; only
+`E_IVS_PLR` events become reads) and replies `{"code":0,"result":0,"status":"ok"}`.
 
 ### 2.3 generic-http adapter (the universal input)
 - `POST /ingest/http/:token` (token in the URL because many cameras only have a URL field).
@@ -408,7 +412,7 @@ gate-console/
   src/
     server.js  config.js  db.js  auth.js  ws.js  audit.js  ratelimit.js  settings.js  passwords.js  passes.js
     pipeline/  ingest.js  normalize.js  decide.js  gate.js  errors.js
-    adapters/  index.js  manual.js  generic-http.js  _template.js
+    adapters/  index.js  manual.js  generic-http.js  tsinglink.js  _template.js
     routes/    auth.js  events.js  vehicles.js  devices.js  stats.js  audit.js  users.js  settings.js  passes.js
   public/
     login.html  index.html  vehicles.html  devices.html  history.html  audit.html

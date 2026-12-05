@@ -31,8 +31,11 @@ export default {
   // true: the Devices page creates a token for each device of this type, shows it once,
   // and shows the camera URL built from the first route with a :token placeholder.
   usesToken: true,
-  // upload: true also reads form fields and multipart files ("image", "plateImage").
+  // upload: true also reads form fields and multipart files ("image", "plateImage"). A
+  // camera with other file fields names them: upload: { fileFields: [{ name, maxCount }] }.
   routes: [{ method: 'post', path: '/ingest/example/:token', upload: true }],
+  // Optional: cameraUrl(baseUrl, token) gives the URL the Devices page shows, for a camera
+  // that has a separate box for the token (see tsinglink.js).
 
   /**
    * Which registered device sent this request? Return its row, or null to reply 401.

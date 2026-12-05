@@ -96,7 +96,7 @@ test('the role is read from the database, not trusted from the token', async (t)
 test('GET /api/adapters lists the registered input types', async (t) => {
   const s = await startTestServer(t);
   const reply = await getJson(`${s.base}/api/adapters`, { Cookie: (await s.login('admin')).cookie });
-  assert.deepEqual(reply.body.adapters.map((a) => a.type), ['manual', 'generic-http']);
+  assert.deepEqual(reply.body.adapters.map((a) => a.type), ['manual', 'generic-http', 'tsinglink']);
 });
 
 test('login rate limit: 5 failed attempts per username per 10 minutes', async (t) => {

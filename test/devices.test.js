@@ -239,6 +239,7 @@ test('GET /api/adapters lists the input types and whether they use a token', asy
   assert.deepEqual(reply.body.adapters, [
     { type: 'manual', label: 'Manual entry (simulator)', usesToken: false },
     { type: 'generic-http', label: 'Generic HTTP (JSON)', usesToken: true },
+    { type: 'tsinglink', label: 'Tsinglink TSC620 (iCVS UploadByHttp)', usesToken: true },
   ]);
 });
 

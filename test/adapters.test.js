@@ -6,10 +6,11 @@ import { getAdapter, ingestUrl, listAdapters } from '../src/adapters/index.js';
 import template from '../src/adapters/_template.js';
 import { DEVICES, USERS, postJson, startTestServer } from './helpers.js';
 
-test('the registry lists the manual and generic-http adapters, not the template', () => {
+test('the registry lists the manual, generic-http and tsinglink adapters, not the template', () => {
   assert.deepEqual(listAdapters(), [
     { type: 'manual', label: 'Manual entry (simulator)', usesToken: false },
     { type: 'generic-http', label: 'Generic HTTP (JSON)', usesToken: true },
+    { type: 'tsinglink', label: 'Tsinglink TSC620 (iCVS UploadByHttp)', usesToken: true },
   ]);
   assert.equal(getAdapter('generic-http').type, 'generic-http');
   assert.equal(getAdapter(template.type), null);
